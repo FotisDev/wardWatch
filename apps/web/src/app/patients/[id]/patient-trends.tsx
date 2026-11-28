@@ -1,0 +1,490 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  addReading,
+  axisDomain,
+  trimSeries,
+  VITAL_SPECS,
+  type Alert,
+  type AlertSeverity,
+  type RawReading,
+  type SeriesPoint,
+} from "@wardwatch/shared";
+import { createClient } from "@/lib/supabase/client";
+
+const TZ = "Europe/Copenhagen";
+const TICK_MINUTES: Record<number, number> = { 1: 10, 6: 60, 24: 240 };
+const severityText: Record<AlertSeverity, string> = {
+  low: "text-sky-600 dark:text-sky-400",
+  medium: "text-yellow-600 dark:text-yellow-400",
+  high: "text-orange-600 dark:text-orange-400",
+  critical: "text-red-600 dark:text-red-400",
+};
+const severityBadge: Record<AlertSeverity, string> = {
+  low: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  medium: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-300",
+  high: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+  critical: "bg-red-500/20 text-red-700 dark:text-red-300",
+};
+
+function fmtTime(t: number, seconds = false) {
+  return new Date(t).toLocaleTimeString("en-GB", {
+    timeZone: TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(seconds ? { second: "2-digit" } : {}),
+  });
+}
+
+function ago(iso: string, now: number) {
+  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
+}
+
+export function PatientTrends({
+  patientId,
+  hours,
+  bucketSeconds,
+  initialSeries,
+  initialLatest,
+  initialAlerts,
+  serverNow,
+}: {
+  patientId: string;
+  hours: number;
+  bucketSeconds: number;
+  initialSeries: SeriesPoint[];
+  initialLatest: RawReading | null;
+  initialAlerts: Alert[];
+  /** The server's clock at render time, so the first client render draws the same axis. */
+  serverNow: number;
+}) {
+  const supabase = useMemo(() => createClient(), []);
+  const [series, setSeries] = useState(initialSeries);
+  const [latest, setLatest] = useState(initialLatest);
+  const [alerts, setAlerts] = useState(initialAlerts);
+  const [live, setLive] = useState(false);
+  const [now, setNow] = useState(serverNow);
+  const [hoverT, setHoverT] = useState<number | null>(null);
+
+  const windowMs = hours * 3_600_000;
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      setSeries((prev) => trimSeries(prev, new Date(n - windowMs)));
+    }, 5000);
+    return () => clearInterval(t);
+  }, [windowMs]);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`patient-${patientId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "vitals", filter: `patient_id=eq.${patientId}` },
+        ({ new: r }) => {
+          const reading = r as RawReading;
+          setLatest(reading);
+          setSeries((prev) => addReading(prev, reading, bucketSeconds));
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "alerts", filter: `patient_id=eq.${patientId}` },
+        ({ new: a }) => {
+          const alert = a as Alert;
+          if (!alert?.id) return;
+          setAlerts((prev) => [alert, ...prev.filter((x) => x.id !== alert.id)]);
+        },
+      );
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) supabase.realtime.setAuth(data.session.access_token);
+      channel.subscribe((status) => setLive(status === "SUBSCRIBED"));
+    });
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, patientId, bucketSeconds]);
+
+  const xDomain: [number, number] = [now - windowMs, now];
+  const tickStep = (TICK_MINUTES[hours] ?? 60) * 60_000;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(xDomain[0] / tickStep) * tickStep; t <= xDomain[1]; t += tickStep) ticks.push(t);
+
+  const times = series.map((p) => new Date(p.bucket).getTime());
+  const bucketMs = bucketSeconds * 1000;
+  const hovered = hoverT == null ? null : series[times.indexOf(hoverT)] ?? null;
+  const showSeconds = hours === 1;
+
+  const markers = alerts
+    .map((a) => ({ t: new Date(a.created_at).getTime(), severity: a.severity, label: `${a.severity} · EWS ${a.score}` }))
+    .filter((m) => m.t >= xDomain[0]);
+
+  const shared = { xDomain, ticks, times, bucketMs, hoverT, onHover: setHoverT, showSeconds };
+  const scores = series.map((p) => p.score ?? 0);
+  const activeAlert = alerts.find((a) => a.status !== "resolved");
+
+  return (
+    <div className="mt-6 space-y-6">
+      <section className="grid grid-cols-3 gap-3 sm:grid-cols-6" aria-label="Latest reading">
+        <Tile label="EWS" value={latest?.score ?? "–"} emphasis />
+        {VITAL_SPECS.map((s) => (
+          <Tile
+            key={s.key}
+            label={s.label}
+            value={latest ? `${Number(latest[s.key]).toFixed(s.decimals)}` : "–"}
+            unit={s.unit}
+            out={latest ? !inRange(Number(latest[s.key]), s.normal) : false}
+          />
+        ))}
+      </section>
+      <p className="-mt-3 flex items-center gap-2 text-xs text-neutral-500">
+        <span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-neutral-400"}`} />
+        {live ? "Live" : "Connecting..."}
+        <span suppressHydrationWarning>{latest ? ` · last reading ${ago(latest.recorded_at, now)}` : " · no readings yet"}</span>
+        {activeAlert && (
+          <span className={`ml-2 rounded px-1.5 py-0.5 font-medium ${severityBadge[activeAlert.severity]}`}>
+            {activeAlert.severity} alert {activeAlert.status === "acknowledged" ? "· ack" : "· open"}
+          </span>
+        )}
+      </p>
+
+      {series.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
+          No readings in the last {hours}h. Start the simulator to see trends.
+        </p>
+      ) : (
+        <>
+          <TrendChart
+            {...shared}
+            title="Early warning score"
+            agg="worst"
+            unit=""
+            decimals={0}
+            values={scores}
+            domain={[0, Math.max(10, ...scores)]}
+            band={[0, 4]}
+            bandLabel="low risk"
+            thresholds={[
+              { value: 5, label: "5 high" },
+              { value: 7, label: "7 critical" },
+            ]}
+            markers={markers}
+            height={160}
+            hoveredValue={hovered?.score ?? null}
+          />
+          <div className="grid gap-4 md:grid-cols-2">
+            {VITAL_SPECS.map((s) => {
+              const values = series.map((p) => Number(p[s.key]));
+              return (
+                <TrendChart
+                  key={s.key}
+                  {...shared}
+                  title={s.label}
+                  agg="avg"
+                  unit={s.unit}
+                  decimals={s.decimals}
+                  values={values}
+                  domain={axisDomain(s, values)}
+                  band={s.normal}
+                  bandLabel="normal"
+                  height={130}
+                  hoveredValue={hovered ? Number(hovered[s.key]) : null}
+                />
+              );
+            })}
+          </div>
+          <SeriesTable series={series} showSeconds={showSeconds} />
+        </>
+      )}
+
+      <section>
+        <h3 className="mb-2 text-sm font-semibold">Alerts in this window</h3>
+        {alerts.length === 0 ? (
+          <p className="text-sm text-neutral-500">None.</p>
+        ) : (
+          <ul className="divide-y divide-neutral-200 text-sm dark:divide-neutral-800">
+            {alerts.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${severityBadge[a.severity]}`}>
+                  {a.severity}
+                </span>
+                <span className="tabular-nums text-neutral-500">
+                  {new Date(a.created_at).toLocaleString("en-GB", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}
+                </span>
+                <span>{a.message}</span>
+                <span className="ml-auto text-xs text-neutral-500">
+                  {a.status}
+                  {a.acknowledged_at &&` · ack after ${minutesBetween(a.created_at, a.acknowledged_at)} min`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function minutesBetween(a: string, b: string) {
+  return Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000));
+}
+
+function inRange(v: number, [lo, hi]: [number, number]) {
+  return v >= lo && v <= hi;
+}
+
+function Tile({
+  label,
+  value,
+  unit,
+  out,
+  emphasis,
+}: {
+  label: string;
+  value: string | number;
+  unit?: string;
+  out?: boolean;
+  emphasis?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-lg border p-3 ${
+        out ? "border-amber-500/70 bg-amber-500/5" : "border-neutral-200 dark:border-neutral-800"
+      }`}
+    >
+      <p className="text-[11px] uppercase tracking-wide text-neutral-500">{label}</p>
+      <p className={`${emphasis ? "text-3xl" : "text-2xl"} font-bold tabular-nums`}>
+        {value}
+        {unit && <span className="ml-1 text-xs font-normal text-neutral-500">{unit}</span>}
+      </p>
+      {out && <p className="text-[11px] text-amber-700 dark:text-amber-400">outside normal</p>}
+    </div>
+  );
+}
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+const M = { top: 10, right: 12, bottom: 22, left: 40 };
+
+function TrendChart({
+  title,
+  agg,
+  unit,
+  decimals,
+  values,
+  times,
+  domain,
+  band,
+  bandLabel,
+  thresholds = [],
+  markers = [],
+  xDomain,
+  ticks,
+  bucketMs,
+  height,
+  hoverT,
+  hoveredValue,
+  onHover,
+  showSeconds,
+}: {
+  title: string;
+  /** How each bucket summarises its readings, shown next to the value. */
+  agg: "avg" | "worst";
+  unit: string;
+  decimals: number;
+  values: number[];
+  times: number[];
+  domain: [number, number];
+  band: [number, number];
+  bandLabel: string;
+  thresholds?: { value: number; label: string }[];
+  markers?: { t: number; severity: AlertSeverity; label: string }[];
+  xDomain: [number, number];
+  ticks: number[];
+  bucketMs: number;
+  height: number;
+  hoverT: number | null;
+  hoveredValue: number | null;
+  onHover: (t: number | null) => void;
+  showSeconds: boolean;
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const plotW = Math.max(10, width - M.left - M.right);
+  const plotH = height - M.top - M.bottom;
+  const x = (t: number) => M.left + ((t - xDomain[0]) / (xDomain[1] - xDomain[0])) * plotW;
+  const y = (v: number) => M.top + (1 - (v - domain[0]) / (domain[1] - domain[0])) * plotH;
+  const clampY = (v: number) => y(Math.min(domain[1], Math.max(domain[0], v)));
+
+  // Break the line where readings are missing, instead of drawing across the gap.
+  let d = "";
+  values.forEach((v, i) => {
+    const gap = i === 0 || times[i] - times[i - 1] > bucketMs * 2.5;
+    d += `${gap ? "M" : "L"}${x(times[i]).toFixed(1)},${y(v).toFixed(1)}`;
+  });
+
+  const yTicks = [domain[0], band[0], band[1], ...thresholds.map((t) => t.value), domain[1]]
+    .filter((v) => v >= domain[0] && v <= domain[1])
+    .sort((a, b) => b - a)
+    .filter((v, i, arr) => i === 0 || y(v) - y(arr[i - 1]) >= 12);
+
+  const lastV = values.at(-1);
+  const hi = hoverT != null && hoverT >= xDomain[0] ? hoverT : null;
+  const hiIndex = hi == null ? -1 : times.indexOf(hi);
+  const readout = hiIndex >= 0 ? hoveredValue : lastV;
+  const readoutT = hiIndex >= 0 ? hi : times.at(-1);
+
+  function onMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (!times.length) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t = xDomain[0] + ((e.clientX - rect.left - M.left) / plotW) * (xDomain[1] - xDomain[0]);
+    let best = 0;
+    for (let i = 1; i < times.length; i++) if (Math.abs(times[i] - t) < Math.abs(times[best] - t)) best = i;
+    onHover(times[best]);
+  }
+
+  return (
+    <figure className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <figcaption className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm tabular-nums">
+          {readout == null ? "–" : readout.toFixed(decimals)}
+          {unit && <span className="ml-1 text-xs text-neutral-500">{unit}</span>}
+          <span className="ml-2 text-xs text-neutral-500">
+            {agg}
+            {readoutT != null && ` · ${fmtTime(readoutT, showSeconds)}`}
+          </span>
+        </span>
+      </figcaption>
+      <div ref={ref} className="mt-1">
+        <svg
+          width={width}
+          height={height}
+          role="img"
+          aria-label={`${title} over time`}
+          className="block touch-none select-none"
+          onPointerMove={onMove}
+          onPointerDown={onMove}
+          onPointerLeave={() => onHover(null)}
+        >
+          <rect
+            x={M.left}
+            width={plotW}
+            y={clampY(band[1])}
+            height={Math.max(0, clampY(band[0]) - clampY(band[1]))}
+            className="fill-neutral-500/10"
+          />
+          <text x={M.left + 4} y={clampY(band[0]) - 4} className="fill-neutral-500 text-[10px]">
+            {bandLabel}
+          </text>
+
+          {yTicks.map((v) => (
+            <g key={v}>
+              <line x1={M.left} x2={M.left + plotW} y1={y(v)} y2={y(v)} className="stroke-neutral-200 dark:stroke-neutral-800" />
+              <text x={M.left - 6} y={y(v) + 3} textAnchor="end" className="fill-neutral-500 text-[10px] tabular-nums">
+                {Number(v.toFixed(decimals))}
+              </text>
+            </g>
+          ))}
+          {thresholds.map((t) => (
+            <text key={t.label} x={M.left + 4} y={y(t.value) - 3} className="fill-neutral-500 text-[10px]">
+              {t.label}
+            </text>
+          ))}
+
+          {ticks.map((t) => (
+            <text key={t} x={x(t)} y={height - 6} textAnchor="middle" className="fill-neutral-500 text-[10px] tabular-nums">
+              {fmtTime(t)}
+            </text>
+          ))}
+
+          {markers.map((m, i) => (
+            <g key={i} className={severityText[m.severity]}>
+              <title>{`${m.label} at ${fmtTime(m.t, true)}`}</title>
+              <line x1={x(m.t)} x2={x(m.t)} y1={M.top} y2={M.top + plotH} className="stroke-current opacity-40" />
+              <path
+                d={`M${x(m.t) - 5},${M.top - 2} L${x(m.t) + 5},${M.top - 2} L${x(m.t)},${M.top + 6} Z`}
+                className="fill-current"
+              />
+            </g>
+          ))}
+
+          <path d={d} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-600 dark:stroke-sky-400" />
+          {lastV != null && hiIndex < 0 && (
+            <circle
+              cx={x(times.at(-1)!)}
+              cy={y(lastV)}
+              r={4}
+              strokeWidth={2}
+              className="fill-sky-600 stroke-white dark:fill-sky-400 dark:stroke-neutral-950"
+            />
+          )}
+
+          {hiIndex >= 0 && (
+            <>
+              <line x1={x(hi!)} x2={x(hi!)} y1={M.top} y2={M.top + plotH} className="stroke-neutral-400" />
+              <circle
+                cx={x(hi!)}
+                cy={y(values[hiIndex])}
+                r={4}
+                strokeWidth={2}
+                className="fill-sky-600 stroke-white dark:fill-sky-400 dark:stroke-neutral-950"
+              />
+            </>
+          )}
+        </svg>
+      </div>
+    </figure>
+  );
+}
+
+function SeriesTable({ series, showSeconds }: { series: SeriesPoint[]; showSeconds: boolean }) {
+  return (
+    <details className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+      <summary className="cursor-pointer text-neutral-500">Show as table</summary>
+      <div className="mt-2 max-h-80 overflow-auto">
+        <table className="w-full text-left tabular-nums">
+          <thead className="sticky top-0 bg-background text-xs uppercase text-neutral-500">
+            <tr>
+              <th className="py-1 pr-3 font-medium">Time</th>
+              <th className="py-1 pr-3 font-medium">EWS</th>
+              {VITAL_SPECS.map((s) => (
+                <th key={s.key} className="py-1 pr-3 font-medium">
+                  {s.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...series].reverse().map((p) => (
+              <tr key={p.bucket} className="border-t border-neutral-100 dark:border-neutral-900">
+                <td className="py-1 pr-3 text-neutral-500">{fmtTime(new Date(p.bucket).getTime(), showSeconds)}</td>
+                <td className="py-1 pr-3">{p.score ?? "–"}</td>
+                {VITAL_SPECS.map((s) => (
+                  <td key={s.key} className="py-1 pr-3">
+                    {Number(p[s.key]).toFixed(s.decimals)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}

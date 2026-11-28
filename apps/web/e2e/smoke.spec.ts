@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("signed out", () => {
-  for (const path of ["/", "/handover", "/audit"]) {
+  for (const path of ["/", "/handover", "/audit", "/patients/00000000-0000-0000-0000-000000000000"]) {
     test(`${path} redirects to login`, async ({ page }) => {
       await page.goto(path);
       await expect(page).toHaveURL(/\/login$/);

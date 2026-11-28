@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AuditEntry } from "./audit";
 import type { ScoreSummary } from "./handover";
+import type { SeriesPoint } from "./trends";
 import { registerDevice, updateAlertStatus, type Alert, type RegisterDevice, type UpdateAlertStatus } from "./schemas";
 
 export function createApi(supabase: SupabaseClient) {
@@ -57,6 +58,24 @@ export function createApi(supabase: SupabaseClient) {
       });
       if (error) throw error;
       return data as ScoreSummary[];
+    },
+
+    async vitalsSeries(patientId: string, since: Date, bucketSeconds: number) {
+      const { data, error } = await supabase.rpc("vitals_series", {
+        p_patient_id: patientId,
+        p_since: since.toISOString(),
+        p_bucket_seconds: bucketSeconds,
+      });
+      if (error) throw error;
+      // Postgres numerics can arrive as strings; the charts need numbers.
+      return ((data ?? []) as SeriesPoint[]).map((p) => ({
+        ...p,
+        heart_rate: Number(p.heart_rate),
+        resp_rate: Number(p.resp_rate),
+        spo2: Number(p.spo2),
+        systolic_bp: Number(p.systolic_bp),
+        temperature: Number(p.temperature),
+      }));
     },
 
     async auditLog(wardId: string, limit = 100) {

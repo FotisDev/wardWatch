@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { createApi, type Alert, type AlertSeverity } from "@wardwatch/shared";
 import { createClient } from "@/lib/supabase/client";
@@ -127,9 +128,11 @@ export function WardBoard({
             const alert = alertByPatient.get(p.id);
             const stale = !r || now - new Date(r.recorded_at).getTime() > STALE_MS;
             return (
-              <article
+              <Link
                 key={p.id}
-                className={`rounded-lg border p-4 ${
+                href={`/patients/${p.id}`}
+                aria-label={`${p.bed?.label ?? "No bed"}, ${p.display_name}: open trends`}
+                className={`block rounded-lg border p-4 transition-colors hover:bg-neutral-500/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
                   alert ? severityStyle[alert.severity].card : "border-neutral-200 dark:border-neutral-800"
                 }`}
               >
@@ -176,7 +179,7 @@ export function WardBoard({
                     </span>
                   )}
                 </div>
-              </article>
+              </Link>
             );
           })}
         </div>
