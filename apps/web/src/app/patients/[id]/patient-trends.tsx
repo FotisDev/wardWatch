@@ -4,14 +4,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addReading,
   axisDomain,
+  describePlan,
+  observationPlan,
   trimSeries,
   VITAL_SPECS,
   type Alert,
   type AlertSeverity,
+  type Monitoring,
+  type ObservationStatus,
   type RawReading,
   type SeriesPoint,
 } from "@wardwatch/shared";
 import { createClient } from "@/lib/supabase/client";
+import { setMonitoring } from "./actions";
+
+const planText: Record<ObservationStatus, string> = {
+  ok: "text-neutral-500",
+  "due-soon": "font-medium text-amber-600 dark:text-amber-400",
+  overdue: "font-medium text-red-600 dark:text-red-400",
+  none: "font-medium text-red-600 dark:text-red-400",
+};
 
 const TZ = "Europe/Copenhagen";
 const TICK_MINUTES: Record<number, number> = { 1: 10, 6: 60, 24: 240 };
@@ -44,6 +56,8 @@ function ago(iso: string, now: number) {
 
 export function PatientTrends({
   patientId,
+  monitoring,
+  canChangeMonitoring,
   hours,
   bucketSeconds,
   initialSeries,
@@ -52,6 +66,8 @@ export function PatientTrends({
   serverNow,
 }: {
   patientId: string;
+  monitoring: Monitoring;
+  canChangeMonitoring: boolean;
   hours: number;
   bucketSeconds: number;
   initialSeries: SeriesPoint[];
@@ -153,6 +169,15 @@ export function PatientTrends({
         )}
       </p>
 
+      <ObservationPanel
+        patientId={patientId}
+        monitoring={monitoring}
+        canChange={canChangeMonitoring}
+        hours={hours}
+        latest={latest}
+        now={now}
+      />
+
       {series.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
           No readings in the last {hours}h. Start the simulator to see trends.
@@ -227,6 +252,61 @@ export function PatientTrends({
         )}
       </section>
     </div>
+  );
+}
+
+function ObservationPanel({
+  patientId,
+  monitoring,
+  canChange,
+  hours,
+  latest,
+  now,
+}: {
+  patientId: string;
+  monitoring: Monitoring;
+  canChange: boolean;
+  hours: number;
+  latest: RawReading | null;
+  now: number;
+}) {
+  const spot = monitoring === "spot";
+  const plan = spot ? observationPlan(latest, new Date(now)) : null;
+
+  return (
+    <section
+      aria-label="Observation schedule"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800"
+    >
+      <div className="text-sm">
+        <p className="font-medium">Observations · {spot ? "spot checks" : "continuous monitor"}</p>
+        {plan ? (
+          <p suppressHydrationWarning>
+            <span className="text-neutral-500">
+              {plan.status === "none" ? "NEWS2 schedule starts after the first reading" : `NEWS2: ${plan.frequency}`}
+              {" · "}
+            </span>
+            <span className={planText[plan.status]}>
+              {plan.status === "overdue" || plan.status === "none" ? "⚠ " : ""}
+              {describePlan(plan)}
+            </span>
+            {plan.dueAt && <span className="text-neutral-500"> · due {fmtTime(plan.dueAt.getTime())}</span>}
+          </p>
+        ) : (
+          <p className="text-neutral-500">Readings stream from the bedside monitor.</p>
+        )}
+      </div>
+      {canChange && (
+        <form action={setMonitoring}>
+          <input type="hidden" name="id" value={patientId} />
+          <input type="hidden" name="hours" value={hours} />
+          <input type="hidden" name="monitoring" value={spot ? "continuous" : "spot"} />
+          <button className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700">
+            {spot ? "Attach monitor" : "Switch to spot checks"}
+          </button>
+        </form>
+      )}
+    </section>
   );
 }
 

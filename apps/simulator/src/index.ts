@@ -47,31 +47,56 @@ function step(state: PatientState): Vitals {
   };
 }
 
-async function main() {
-  const { data: patients, error } = await supabase
+type Patient = { id: string; display_name: string };
+
+/** Only patients on a bedside monitor stream readings. Spot-check patients wait for a nurse. */
+async function monitoredPatients(): Promise<Patient[]> {
+  const { data, error } = await supabase
     .from("patients")
     .select("id, display_name")
-    .is("discharged_at", null);
+    .is("discharged_at", null)
+    .eq("monitoring", "continuous");
   if (error) throw error;
-  if (!patients?.length) {
-    console.error("No admitted patients found. Seed the database first.");
+  return data ?? [];
+}
+
+async function main() {
+  let patients = await monitoredPatients();
+  if (!patients.length) {
+    console.error("No admitted patients on continuous monitoring. Seed the database first.");
     process.exit(1);
   }
 
-  const states = new Map<string, PatientState>(
-    patients.map((p) => [p.id, { current: { ...healthy }, deteriorating: 0 }]),
-  );
-  console.log(`Simulating ${patients.length} patients every ${TICK_MS} ms. Ctrl+C to stop.`);
+  const states = new Map<string, PatientState>();
+  const stateFor = (id: string) => {
+    if (!states.has(id)) states.set(id, { current: { ...healthy }, deteriorating: 0 });
+    return states.get(id)!;
+  };
+  console.log(`Simulating ${patients.length} monitored patients every ${TICK_MS} ms. Ctrl+C to stop.`);
+
+  // Pick up admissions, discharges and monitoring changes made in the app.
+  setInterval(async () => {
+    try {
+      const next = await monitoredPatients();
+      if (next.map((p) => p.id).join() !== patients.map((p) => p.id).join()) {
+        console.log(`Now monitoring ${next.length} patients.`);
+      }
+      patients = next;
+    } catch (e) {
+      console.error("refresh failed:", e instanceof Error ? e.message : e);
+    }
+  }, 60_000);
 
   const tick = async () => {
+    if (!patients.length) return;
     const rows = patients.map((p) => {
-      const state = states.get(p.id)!;
+      const state = stateFor(p.id);
       return vitalsInput.parse({ patient_id: p.id, source: "simulator", ...step(state) });
     });
     const { error } = await supabase.from("vitals").insert(rows);
     if (error) return console.error("insert failed:", error.message);
 
-    const worsening = patients.filter((p) => states.get(p.id)!.deteriorating > 0).map((p) => p.display_name);
+    const worsening = patients.filter((p) => stateFor(p.id).deteriorating > 0).map((p) => p.display_name);
     console.log(`${new Date().toLocaleTimeString()}  ${rows.length} readings` +
       (worsening.length ? `  deteriorating: ${worsening.join(", ")}` : ""));
   };

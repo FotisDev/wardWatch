@@ -1,0 +1,89 @@
+export type Monitoring = "continuous" | "spot";
+
+export type VitalsSnapshot = {
+  recorded_at: string;
+  heart_rate: number;
+  resp_rate: number;
+  spo2: number;
+  systolic_bp: number;
+  temperature: number;
+  score: number | null;
+};
+
+/**
+ * NEWS2 sub-scores, mirroring public.early_warning_score in Postgres.
+ * The database stores only the total; the schedule also needs to know if any single vital scored 3.
+ */
+export function ewsBreakdown(v: Omit<VitalsSnapshot, "recorded_at" | "score">) {
+  const rr = v.resp_rate;
+  const spo2 = v.spo2;
+  const sbp = v.systolic_bp;
+  const hr = v.heart_rate;
+  const temp = Number(v.temperature);
+  const parts = [
+    rr <= 8 ? 3 : rr <= 11 ? 1 : rr <= 20 ? 0 : rr <= 24 ? 2 : 3,
+    spo2 <= 91 ? 3 : spo2 <= 93 ? 2 : spo2 <= 95 ? 1 : 0,
+    sbp <= 90 ? 3 : sbp <= 100 ? 2 : sbp <= 110 ? 1 : sbp <= 219 ? 0 : 3,
+    hr <= 40 ? 3 : hr <= 50 ? 1 : hr <= 90 ? 0 : hr <= 110 ? 1 : hr <= 130 ? 2 : 3,
+    temp <= 35 ? 3 : temp <= 36 ? 1 : temp <= 38 ? 0 : temp <= 39 ? 1 : 2,
+  ];
+  return { total: parts.reduce((a, b) => a + b, 0), maxSingle: Math.max(...parts) };
+}
+
+export type ObservationStatus = "ok" | "due-soon" | "overdue" | "none";
+
+export type ObservationPlan = {
+  /** Minimum time between observations for this risk level. */
+  intervalMinutes: number;
+  /** Plain-language frequency, e.g. "4-hourly". */
+  frequency: string;
+  dueAt: Date | null;
+  status: ObservationStatus;
+  /** Minutes until due (positive) or past due (negative). Null when nothing was ever recorded. */
+  minutesLeft: number | null;
+};
+
+/**
+ * Minimum observation frequency from the NEWS2 clinical response table (Royal College of Physicians):
+ * 0 → 12-hourly, 1–4 → 4–6-hourly (we use 4), a 3 in any single vital or 5–6 → hourly,
+ * 7+ → continuous monitoring (here: at least every 15 minutes).
+ */
+export function observationPlan(last: VitalsSnapshot | null, now: Date): ObservationPlan {
+  if (!last) {
+    return { intervalMinutes: 0, frequency: "no observations yet", dueAt: null, status: "none", minutesLeft: null };
+  }
+  const { total: computed, maxSingle } = ewsBreakdown(last);
+  const total = last.score ?? computed;
+
+  const [intervalMinutes, frequency] =
+    total >= 7
+      ? [15, "continuous"]
+      : total >= 5 || maxSingle === 3
+        ? [60, "hourly"]
+        : total >= 1
+          ? [240, "4-hourly"]
+          : [720, "12-hourly"];
+
+  const dueAt = new Date(new Date(last.recorded_at).getTime() + intervalMinutes * 60_000);
+  const minutesLeft = Math.round((dueAt.getTime() - now.getTime()) / 60_000);
+  // "Due soon" in the last third of the interval, capped at 30 minutes.
+  const soon = Math.min(30, intervalMinutes / 3);
+  const status: ObservationStatus = minutesLeft < 0 ? "overdue" : minutesLeft <= soon ? "due-soon" : "ok";
+
+  return { intervalMinutes, frequency, dueAt, status, minutesLeft };
+}
+
+/** "2h 05m", "45m" */
+export function formatMinutes(total: number) {
+  const m = Math.abs(Math.round(total));
+  const h = Math.floor(m / 60);
+  return h ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+}
+
+export function describePlan(plan: ObservationPlan) {
+  if (plan.status === "none") return "No observations recorded";
+  if (plan.minutesLeft == null) return "";
+  return plan.status === "overdue"
+    ? `Obs overdue by ${formatMinutes(plan.minutesLeft)}`
+    : `Next obs in ${formatMinutes(plan.minutesLeft)}`;
+}

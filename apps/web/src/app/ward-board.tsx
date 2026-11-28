@@ -2,10 +2,32 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { createApi, type Alert, type AlertSeverity } from "@wardwatch/shared";
+import {
+  createApi,
+  describePlan,
+  observationPlan,
+  type Alert,
+  type AlertSeverity,
+  type Monitoring,
+  type ObservationStatus,
+} from "@wardwatch/shared";
 import { createClient } from "@/lib/supabase/client";
 
-export type Patient = { id: string; display_name: string; mrn: string; bed: { label: string } | null };
+export type Patient = {
+  id: string;
+  display_name: string;
+  mrn: string;
+  monitoring: Monitoring;
+  bed: { label: string } | null;
+};
+
+const planText: Record<ObservationStatus, string> = {
+  ok: "text-neutral-500",
+  "due-soon": "font-medium text-amber-600 dark:text-amber-400",
+  overdue: "font-medium text-red-600 dark:text-red-400",
+  none: "font-medium text-red-600 dark:text-red-400",
+};
+const planIcon: Record<ObservationStatus, string> = { ok: "◷", "due-soon": "◷", overdue: "⚠", none: "⚠" };
 export type Reading = {
   patient_id: string;
   recorded_at: string;
@@ -93,6 +115,12 @@ export function WardBoard({
   const beds = [...patients].sort((a, b) =>
     (a.bed?.label ?? "").localeCompare(b.bed?.label ?? "", undefined, { numeric: true }),
   );
+  const plans = new Map(
+    patients
+      .filter((p) => p.monitoring === "spot")
+      .map((p) => [p.id, observationPlan(readings[p.id] ?? null, new Date(now))]),
+  );
+  const overdueCount = [...plans.values()].filter((p) => p.status === "overdue" || p.status === "none").length;
 
   async function setStatus(id: string, status: "acknowledged" | "resolved") {
     setBusy(id);
@@ -113,7 +141,17 @@ export function WardBoard({
     <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_22rem]">
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{ward.name}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {ward.name}
+            {overdueCount > 0 && (
+              <span
+                suppressHydrationWarning
+                className="rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:text-red-300"
+              >
+                ⚠ {overdueCount} obs overdue
+              </span>
+            )}
+          </h2>
           <span className="flex items-center gap-2 text-xs text-neutral-500">
             <span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-neutral-400"}`} />
             {live ? "Live" : "Connecting..."}
@@ -126,21 +164,29 @@ export function WardBoard({
           {beds.map((p) => {
             const r = readings[p.id];
             const alert = alertByPatient.get(p.id);
-            const stale = !r || now - new Date(r.recorded_at).getTime() > STALE_MS;
+            const plan = plans.get(p.id);
+            const stale = !plan && (!r || now - new Date(r.recorded_at).getTime() > STALE_MS);
+            const late = plan && (plan.status === "overdue" || plan.status === "none");
             return (
               <Link
                 key={p.id}
                 href={`/patients/${p.id}`}
                 aria-label={`${p.bed?.label ?? "No bed"}, ${p.display_name}: open trends`}
                 className={`block rounded-lg border p-4 transition-colors hover:bg-neutral-500/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
-                  alert ? severityStyle[alert.severity].card : "border-neutral-200 dark:border-neutral-800"
+                  alert
+                    ? severityStyle[alert.severity].card
+                    : late
+                      ? "border-amber-500/70"
+                      : "border-neutral-200 dark:border-neutral-800"
                 }`}
               >
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-xs uppercase tracking-wide text-neutral-500">{p.bed?.label ?? "No bed"}</p>
                     <p className="font-medium">{p.display_name}</p>
-                    <p className="text-xs text-neutral-500">{p.mrn}</p>
+                    <p className="text-xs text-neutral-500">
+                      {p.mrn} · {p.monitoring === "spot" ? "spot checks" : "monitor"}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="text-3xl font-bold tabular-nums">{r?.score ?? "–"}</p>
@@ -168,10 +214,16 @@ export function WardBoard({
                 )}
 
                 <div className="mt-3 flex items-center justify-between text-xs">
-                  <span className={stale ? "text-amber-600 dark:text-amber-400" : "text-neutral-500"}>
-                    {r ? ago(r.recorded_at, now) : "—"}
-                    {r && stale && " · stale"}
-                  </span>
+                  {plan ? (
+                    <span suppressHydrationWarning className={planText[plan.status]}>
+                      {planIcon[plan.status]} {describePlan(plan)}
+                    </span>
+                  ) : (
+                    <span suppressHydrationWarning className={stale ? "text-amber-600 dark:text-amber-400" : "text-neutral-500"}>
+                      {r ? ago(r.recorded_at, now) : "—"}
+                      {r && stale && " · stale"}
+                    </span>
+                  )}
                   {alert && (
                     <span className={`rounded px-1.5 py-0.5 font-medium ${severityStyle[alert.severity].badge}`}>
                       {alert.severity}

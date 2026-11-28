@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { TREND_RANGES, trendRange, type Alert } from "@wardwatch/shared";
+import { TREND_RANGES, trendRange, type Alert, type Monitoring } from "@wardwatch/shared";
 import { loadSession } from "@/lib/session";
 import { AppHeader } from "../../app-header";
 import { PatientTrends } from "./patient-trends";
@@ -10,20 +10,22 @@ export default async function PatientPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ hours?: string }>;
+  searchParams: Promise<{ hours?: string; error?: string }>;
 }) {
   const { id } = await params;
-  const range = trendRange((await searchParams).hours);
+  const query = await searchParams;
+  const range = trendRange(query.hours);
   const { supabase, api, me, wards } = await loadSession();
 
   const { data: patient } = await supabase
     .from("patients")
-    .select("id, display_name, mrn, admitted_at, discharged_at, ward_id, bed:beds(label)")
+    .select("id, display_name, mrn, monitoring, admitted_at, discharged_at, ward_id, bed:beds(label)")
     .eq("id", id)
     .maybeSingle<{
       id: string;
       display_name: string;
       mrn: string;
+      monitoring: Monitoring;
       admitted_at: string;
       discharged_at: string | null;
       ward_id: string;
@@ -91,9 +93,15 @@ export default async function PatientPage({
         </nav>
       </div>
 
+      {query.error && (
+        <p className="mt-4 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{query.error}</p>
+      )}
+
       <PatientTrends
         key={`${patient.id}-${range.hours}`}
         patientId={patient.id}
+        monitoring={patient.monitoring}
+        canChangeMonitoring={me.role === "charge_nurse" || me.role === "admin"}
         hours={range.hours}
         bucketSeconds={range.bucketSeconds}
         initialSeries={series}

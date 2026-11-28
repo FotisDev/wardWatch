@@ -33,6 +33,8 @@ function describe(entry: AuditEntry, subject: string): string {
       return `${subject} discharged`;
     case "patient.moved":
       return `${subject} moved`;
+    case "patient.monitoring_changed":
+      return `${subject} switched to ${d.to === "spot" ? "spot checks" : "continuous monitoring"}`;
     case "staff.access_changed":
       return `Staff access changed: role ${text(d.from_role)} → ${text(d.to_role)}`;
     default:

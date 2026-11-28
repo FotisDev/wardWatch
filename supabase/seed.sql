@@ -20,3 +20,7 @@ from (values
 ) as p(ward, bed, name, mrn)
 join public.wards w on w.code = p.ward
 join public.beds  b on b.ward_id = w.id and b.label = p.bed;
+
+-- Half of each ward is on spot checks: no monitor, a nurse measures on the NEWS2 schedule.
+update public.patients set monitoring = 'spot'
+ where mrn in ('MRN-1003', 'MRN-1004', 'MRN-2003', 'MRN-2004');

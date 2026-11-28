@@ -25,21 +25,26 @@ export default async function Home({
 
   const { data: patientRows } = await supabase
     .from("patients")
-    .select("id, display_name, mrn, bed:beds(label)")
+    .select("id, display_name, mrn, monitoring, bed:beds(label)")
     .eq("ward_id", ward.id)
     .is("discharged_at", null);
   const patients = (patientRows ?? []) as unknown as Patient[];
 
+  // One query per patient: spot-check patients' last reading can be hours older than everyone else's,
+  // so a single "latest N rows" query would miss it.
   const latest: Record<string, Reading> = {};
-  if (patients.length) {
-    const { data: readings } = await supabase
-      .from("vitals")
-      .select("patient_id, recorded_at, heart_rate, resp_rate, spo2, systolic_bp, temperature, score")
-      .in("patient_id", patients.map((p) => p.id))
-      .order("recorded_at", { ascending: false })
-      .limit(patients.length * 5);
-    for (const r of (readings ?? []) as Reading[]) latest[r.patient_id] ??= r;
-  }
+  const rows = await Promise.all(
+    patients.map((p) =>
+      supabase
+        .from("vitals")
+        .select("patient_id, recorded_at, heart_rate, resp_rate, spo2, systolic_bp, temperature, score")
+        .eq("patient_id", p.id)
+        .order("recorded_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<Reading>(),
+    ),
+  );
+  for (const { data } of rows) if (data) latest[data.patient_id] = data;
 
   const alerts = await api.openAlerts(ward.id);
 
