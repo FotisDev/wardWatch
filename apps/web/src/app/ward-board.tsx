@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   createApi,
   describePlan,
+  escalationState,
   observationPlan,
   type Alert,
   type AlertSeverity,
@@ -258,6 +259,7 @@ export function WardBoard({
                   {p?.bed?.label ?? "?"} · {p?.display_name ?? "Unknown patient"}
                 </p>
                 <p className="text-sm text-neutral-500">{a.message}</p>
+                <EscalationLine alert={a} now={now} />
                 <div className="mt-3 flex gap-2">
                   {a.status === "open" ? (
                     <button
@@ -285,6 +287,31 @@ export function WardBoard({
           })}
         </ul>
       </aside>
+    </div>
+  );
+}
+
+/** Shows who an unacknowledged alert has been escalated to, and the countdown to the next step. */
+export function EscalationLine({ alert, now }: { alert: Alert; now: number }) {
+  const e = escalationState(alert, new Date(now));
+  if (!e.escalatedTo && e.minutesLeft == null) return null;
+  return (
+    <div suppressHydrationWarning className="mt-1 space-y-0.5 text-xs">
+      {e.escalatedTo && (
+        <p className={alert.status === "open" ? "font-medium text-red-700 dark:text-red-300" : "text-neutral-500"}>
+          ⚠{" "}
+          {alert.status === "open"
+            ? `Not acknowledged in time · escalated to ${e.escalatedTo}`
+            : `Was escalated to ${e.escalatedTo} before acknowledgement`}
+        </p>
+      )}
+      {e.minutesLeft != null && (
+        <p className={e.minutesLeft <= 1 ? "font-medium text-amber-700 dark:text-amber-300" : "text-neutral-500"}>
+          {e.minutesLeft > 0
+            ? `◷ Acknowledge within ${e.minutesLeft}m or it goes to the ${e.nextTarget}`
+            : `◷ Escalating to the ${e.nextTarget}…`}
+        </p>
+      )}
     </div>
   );
 }

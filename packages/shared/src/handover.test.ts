@@ -26,6 +26,9 @@ function alert(overrides: Partial<Alert>): Alert {
     acknowledged_by: null,
     acknowledged_at: null,
     resolved_at: null,
+    open_since: overrides.created_at ?? "2026-11-05T09:00:00Z",
+    escalation_level: 0,
+    escalated_at: null,
     ...overrides,
   };
 }
@@ -115,5 +118,19 @@ describe("handoverToText", () => {
     expect(text).toContain("Handover: Cardiology");
     expect(text).toContain("05/11/2026, 08:00 – 05/11/2026, 16:00");
     expect(text).toContain("- Bed 1 A. Jensen · score 8 ↑ · ACTIVE critical (acknowledged) · 1 alert this shift");
+  });
+});
+
+describe("escalated total", () => {
+  it("counts alerts in the window that were escalated for slow acknowledgement", () => {
+    const h = buildHandover({
+      patients,
+      alerts: [alert({ escalation_level: 1 }), alert({ escalation_level: 2 }), alert({})],
+      scores: [],
+      since,
+      until,
+    });
+    expect(h.totals.escalated).toBe(2);
+    expect(handoverToText(h, "Cardiology")).toContain("2 escalated for slow acknowledgement");
   });
 });

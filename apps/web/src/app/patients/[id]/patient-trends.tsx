@@ -18,6 +18,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { setMonitoring } from "./actions";
 import { RecordVitals } from "./record-vitals";
+import { EscalationLine } from "../../ward-board";
 
 const planText: Record<ObservationStatus, string> = {
   ok: "text-neutral-500",
@@ -259,8 +260,11 @@ export function PatientTrends({
                 <span>{a.message}</span>
                 <span className="ml-auto text-xs text-neutral-500">
                   {a.status}
-                  {a.acknowledged_at &&` · ack after ${minutesBetween(a.created_at, a.acknowledged_at)} min`}
+                  {a.acknowledged_at && ` · ack after ${minutesBetween(a.created_at, a.acknowledged_at)} min`}
                 </span>
+                <div className="basis-full">
+                  <EscalationLine alert={a} now={now} />
+                </div>
               </li>
             ))}
           </ul>

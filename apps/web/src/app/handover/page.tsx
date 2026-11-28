@@ -54,6 +54,7 @@ export default async function HandoverPage({
     ["Critical", t.critical],
     ["Still active", t.stillActive],
     ["Unacknowledged", t.unacknowledged],
+    ["Escalated", t.escalated],
     ["Median time to ack", t.medianAckMinutes == null ? "–" : `${Math.round(t.medianAckMinutes)} min`],
   ] as const;
 
@@ -85,7 +86,7 @@ export default async function HandoverPage({
         </div>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(([label, value]) => (
           <div key={label} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
             <dt className="text-xs text-neutral-500">{label}</dt>

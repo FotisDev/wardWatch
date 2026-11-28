@@ -16,19 +16,26 @@ Deno.serve(async (req) => {
     return new Response("unauthorized", { status: 401 });
   }
 
-  const { alert_id } = await req.json();
+  const { alert_id, escalation_level = 0 } = await req.json();
   const { data: alert, error } = await supabase
     .from("alerts")
-    .select("id, ward_id, severity, score, status, patient:patients(bed:beds(label))")
+    .select("id, ward_id, severity, score, status, open_since, patient:patients(bed:beds(label))")
     .eq("id", alert_id)
     .single();
   if (error || !alert) return new Response("alert not found", { status: 404 });
   if (alert.status === "resolved") return Response.json({ sent: 0 });
+  // An escalation that lost the race with an acknowledgement shouldn't page anyone.
+  if (escalation_level > 0 && alert.status !== "open") return Response.json({ sent: 0 });
 
-  const { data: staff } = await supabase
-    .from("profiles")
-    .select("id")
-    .or(`ward_id.eq.${alert.ward_id},role.eq.admin`);
+  // New alerts go to the ward and admins. Escalations go up the chain:
+  // level 1 to the ward's charge nurses (and admins), level 2 to the on-call team (admins).
+  const recipients =
+    escalation_level >= 2
+      ? "role.eq.admin"
+      : escalation_level === 1
+        ? `and(ward_id.eq.${alert.ward_id},role.eq.charge_nurse),role.eq.admin`
+        : `ward_id.eq.${alert.ward_id},role.eq.admin`;
+  const { data: staff } = await supabase.from("profiles").select("id").or(recipients);
   const { data: devices } = await supabase
     .from("device_tokens")
     .select("id, subscription")
@@ -37,10 +44,18 @@ Deno.serve(async (req) => {
 
   // Bed and score only: lock screens are visible to anyone nearby, so no patient names.
   const bed = (alert.patient as { bed: { label: string } | null } | null)?.bed?.label ?? "Unknown bed";
+  const minutesOpen = Math.round((Date.now() - new Date(alert.open_since).getTime()) / 60_000);
   const payload = JSON.stringify({
-    title: `${alert.severity.toUpperCase()} · ${bed}`,
-    body: `Early warning score ${alert.score}`,
-    tag: alert.id,
+    title:
+      escalation_level > 0
+        ? `NOT ACKNOWLEDGED · ${bed}`
+        : `${alert.severity.toUpperCase()} · ${bed}`,
+    body:
+      escalation_level > 0
+        ? `${alert.severity} alert, EWS ${alert.score}, open ${minutesOpen} min`
+        : `Early warning score ${alert.score}`,
+    // A separate tag so the escalation shows even if the first notification is still on screen.
+    tag: escalation_level > 0 ? `${alert.id}-esc${escalation_level}` : alert.id,
     severity: alert.severity,
     url: "/",
   });

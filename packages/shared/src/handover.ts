@@ -28,6 +28,8 @@ export type Handover = {
     critical: number;
     stillActive: number;
     unacknowledged: number;
+    /** Alerts that went unacknowledged past their deadline and were escalated. */
+    escalated: number;
     medianAckMinutes: number | null;
   };
 };
@@ -100,6 +102,7 @@ export function buildHandover(input: {
       critical: inWindow.filter((a) => a.severity === "critical").length,
       stillActive: active.length,
       unacknowledged: active.filter((a) => a.status === "open").length,
+      escalated: inWindow.filter((a) => (a.escalation_level ?? 0) > 0).length,
       medianAckMinutes: median(ackMinutes),
     },
   };
@@ -115,6 +118,7 @@ export function handoverToText(h: Handover, wardName: string, timeZone = "Europe
     `Handover: ${wardName}`,
     `${fmt(h.since)} – ${fmt(h.until)}`,
     `Alerts: ${t.alerts} (${t.critical} critical), ${t.stillActive} still active, ${t.unacknowledged} unacknowledged` +
+      (t.escalated ? `, ${t.escalated} escalated for slow acknowledgement` : "") +
       (t.medianAckMinutes != null ? `, median time to acknowledge ${Math.round(t.medianAckMinutes)} min` : ""),
     "",
   ];

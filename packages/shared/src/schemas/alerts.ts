@@ -15,6 +15,11 @@ export const alert = z.object({
   acknowledged_by: z.string().uuid().nullable(),
   acknowledged_at: z.string().nullable(),
   resolved_at: z.string().nullable(),
+  /** When the alert last became open: the escalation clock starts here. */
+  open_since: z.string(),
+  /** 0 = not escalated, 1 = charge nurse, 2 = on-call team. */
+  escalation_level: z.number().int().min(0).max(2),
+  escalated_at: z.string().nullable(),
 });
 export type Alert = z.infer<typeof alert>;
 

@@ -23,6 +23,10 @@ function describe(entry: AuditEntry, subject: string): string {
       return `${text(d.severity)} alert raised for ${subject} (score ${d.score})`;
     case "alert.escalated":
       return `Alert for ${subject} escalated from ${text(d.from)} to ${text(d.to)} (score ${d.score})`;
+    case "alert.unacknowledged":
+      return `Alert for ${subject} not acknowledged after ${d.minutes_open} min: escalated to the ${
+        d.level === 2 ? "on-call team" : "charge nurse"
+      }`;
     case "alert.acknowledged":
       return `Alert for ${subject} acknowledged`;
     case "alert.resolved":
