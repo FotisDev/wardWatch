@@ -37,6 +37,12 @@ Sign up, then make yourself an admin in the SQL editor:
 update public.profiles set role = 'admin' where id = '<your user id>';
 ```
 
+## AI handover draft
+
+The handover page can ask Claude for an SBAR handover note for the shift. Set `ANTHROPIC_API_KEY` in `apps/web/.env.local` (server only). Without it the rest of the app works and the button says AI drafting isn't set up.
+
+Only bed labels, vitals, scores, alerts and observation status are sent. Patient names and MRNs stay in WardWatch and are added back to the draft on our server.
+
 ## Push notifications
 
 The web app is an installable PWA. "Enable alerts" in the header subscribes the device to web push. When an alert is created or escalated, a trigger on `alerts` calls the `push-alert` edge function, which notifies everyone on that ward plus admins. Notifications show only the bed and score, never the patient's name, since lock screens are visible to anyone nearby.

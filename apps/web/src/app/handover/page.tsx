@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { buildHandover, handoverToText, type AlertSeverity, type HandoverPatient } from "@wardwatch/shared";
+import { handoverToText, type AlertSeverity } from "@wardwatch/shared";
+import { loadHandoverData } from "@/lib/handover-data";
 import { loadSession } from "@/lib/session";
 import { AppHeader, NoWard } from "../app-header";
+import { AiHandover } from "./ai-handover";
 import { CopyButton } from "./copy-button";
 
 const SHIFT_HOURS = [8, 12];
@@ -32,22 +34,7 @@ export default async function HandoverPage({
     );
   }
 
-  const until = new Date();
-  const since = new Date(until.getTime() - hours * 3_600_000);
-  const [{ data: patientRows }, alerts, scores] = await Promise.all([
-    supabase
-      .from("patients")
-      .select("id, display_name, bed:beds(label)")
-      .eq("ward_id", ward.id)
-      .is("discharged_at", null),
-    api.alertsForShift(ward.id, since),
-    api.scoreSummary(ward.id, since),
-  ]);
-  const patients: HandoverPatient[] = (
-    (patientRows ?? []) as unknown as { id: string; display_name: string; bed: { label: string } | null }[]
-  ).map((p) => ({ id: p.id, display_name: p.display_name, bed: p.bed?.label ?? null }));
-
-  const h = buildHandover({ patients, alerts, scores, since, until });
+  const { since, until, handover: h } = await loadHandoverData(supabase, api, ward, hours);
   const t = h.totals;
   const stats = [
     ["Alerts this shift", t.alerts],
@@ -136,6 +123,8 @@ export default async function HandoverPage({
         </tbody>
       </table>
       {h.patients.length === 0 && <p className="mt-4 text-sm text-neutral-500">No admitted patients on this ward.</p>}
+
+      {h.patients.length > 0 && <AiHandover key={`${ward.code}-${hours}`} wardCode={ward.code} wardName={ward.name} hours={hours} />}
     </main>
   );
 }
