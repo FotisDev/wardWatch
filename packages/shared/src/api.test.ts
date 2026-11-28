@@ -93,3 +93,50 @@ describe("recordVitals", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
+describe("admitPatient", () => {
+  const bed_id = crypto.randomUUID();
+
+  it("normalises the MRN and defaults to spot checks", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id: "p" }, error: null });
+    await createApi({ rpc } as unknown as SupabaseClient).admitPatient({
+      bed_id,
+      display_name: "  B. Holm ",
+      mrn: " mrn-3001 ",
+    });
+    expect(rpc).toHaveBeenCalledWith("admit_patient", {
+      p_bed_id: bed_id,
+      p_display_name: "B. Holm",
+      p_mrn: "MRN-3001",
+      p_monitoring: "spot",
+    });
+  });
+
+  it("rejects a malformed MRN or missing name", async () => {
+    const rpc = vi.fn();
+    const api = createApi({ rpc } as unknown as SupabaseClient);
+    await expect(api.admitPatient({ bed_id, display_name: "B. Holm", mrn: "x" })).rejects.toThrow();
+    await expect(api.admitPatient({ bed_id, display_name: " ", mrn: "MRN-1" })).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("surfaces conflicts from the database", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: new Error("Bed 2 is occupied") });
+    await expect(
+      createApi({ rpc } as unknown as SupabaseClient).admitPatient({ bed_id, display_name: "B. Holm", mrn: "MRN-3001" }),
+    ).rejects.toThrow("Bed 2 is occupied");
+  });
+});
+
+describe("movePatient and dischargePatient", () => {
+  it("call their RPCs", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id: "p" }, error: null });
+    const api = createApi({ rpc } as unknown as SupabaseClient);
+    const patient_id = crypto.randomUUID();
+    const bed_id = crypto.randomUUID();
+    await api.movePatient({ patient_id, bed_id });
+    await api.dischargePatient(patient_id);
+    expect(rpc).toHaveBeenNthCalledWith(1, "move_patient", { p_patient_id: patient_id, p_bed_id: bed_id });
+    expect(rpc).toHaveBeenNthCalledWith(2, "discharge_patient", { p_patient_id: patient_id });
+  });
+});

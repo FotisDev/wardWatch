@@ -23,6 +23,19 @@ describe("describeAudit", () => {
     [entry("alert.resolved"), "Alert for Bed 1 resolved"],
     [entry("patient.admitted"), "Bed 1 admitted"],
     [entry("patient.discharged"), "Bed 1 discharged"],
+    [entry("patient.admitted", { bed: "Bed 4" }), "Bed 1 admitted to Bed 4"],
+    [entry("patient.readmitted", { bed: "Bed 4" }), "Bed 1 readmitted to Bed 4"],
+    [entry("patient.discharged", { bed: "Bed 4" }), "Bed 1 discharged from Bed 4"],
+    [entry("patient.moved", { from_bed: "Bed 2", to_bed: "Bed 6" }), "Bed 1 moved (Bed 2 → Bed 6)"],
+    [
+      entry("patient.moved", { from_bed: "Bed 2", to_bed: "Bed 1", transfer: true }),
+      "Bed 1 transferred in from another ward (Bed 2 → Bed 1)",
+    ],
+    [entry("patient.transferred_out", { to_bed: "Bed 3" }), "Bed 1 transferred to another ward (Bed 3)"],
+    [
+      entry("patient.moved", { from_bed: "5f0c1a2b-1111-4222-8333-944455556666", to_bed: "x" }),
+      "Bed 1 moved",
+    ],
     [
       entry("staff.access_changed", { from_role: "nurse", to_role: "charge_nurse" }),
       "Staff access changed: role nurse → charge nurse",

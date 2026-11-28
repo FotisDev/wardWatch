@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   createApi,
@@ -57,15 +58,20 @@ function ago(iso: string, now: number) {
 export function WardBoard({
   ward,
   patients,
+  emptyBeds,
+  canManage,
   initialReadings,
   initialAlerts,
 }: {
-  ward: { id: string; name: string };
+  ward: { id: string; code: string; name: string };
   patients: Patient[];
+  emptyBeds: { id: string; label: string }[];
+  canManage: boolean;
   initialReadings: Record<string, Reading>;
   initialAlerts: Alert[];
 }) {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
   const [readings, setReadings] = useState(initialReadings);
   const [alerts, setAlerts] = useState<Alert[]>(initialAlerts);
   const [live, setLive] = useState(false);
@@ -97,7 +103,9 @@ export function WardBoard({
             return alert.status === "resolved" ? rest : [alert, ...rest];
           });
         },
-      );
+      )
+      // Someone was admitted, moved or discharged: reload the bed list from the server.
+      .on("postgres_changes", { event: "*", schema: "public", table: "patients" }, () => router.refresh());
 
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) supabase.realtime.setAuth(data.session.access_token);
@@ -106,16 +114,18 @@ export function WardBoard({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [supabase, ward.id, patients]);
+  }, [supabase, ward.id, patients, router]);
 
   const alertByPatient = new Map(alerts.map((a) => [a.patient_id, a]));
   const patientById = new Map(patients.map((p) => [p.id, p]));
   const sortedAlerts = [...alerts].sort(
     (a, b) => severityRank[b.severity] - severityRank[a.severity] || b.created_at.localeCompare(a.created_at),
   );
-  const beds = [...patients].sort((a, b) =>
-    (a.bed?.label ?? "").localeCompare(b.bed?.label ?? "", undefined, { numeric: true }),
-  );
+  // Every bed on the ward in order, occupied or not.
+  const slots = [
+    ...patients.map((p) => ({ key: p.id, label: p.bed?.label ?? "~", patient: p })),
+    ...emptyBeds.map((b) => ({ key: b.id, label: b.label, patient: null })),
+  ].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const plans = new Map(
     patients
       .filter((p) => p.monitoring === "spot")
@@ -159,10 +169,31 @@ export function WardBoard({
           </span>
         </div>
 
-        {beds.length === 0 && <p className="text-sm text-neutral-500">No admitted patients on this ward.</p>}
+        {slots.length === 0 && <p className="text-sm text-neutral-500">This ward has no beds.</p>}
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {beds.map((p) => {
+          {slots.map(({ key, label, patient: p }) => {
+            if (!p) {
+              return (
+                <div
+                  key={key}
+                  className="flex min-h-36 flex-col justify-between rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700"
+                >
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-neutral-500">{label}</p>
+                    <p className="text-sm text-neutral-500">Empty</p>
+                  </div>
+                  {canManage && (
+                    <Link
+                      href={`/patients/new?ward=${ward.code}&bed=${key}`}
+                      className="self-start rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
+                    >
+                      + Admit patient
+                    </Link>
+                  )}
+                </div>
+              );
+            }
             const r = readings[p.id];
             const alert = alertByPatient.get(p.id);
             const plan = plans.get(p.id);

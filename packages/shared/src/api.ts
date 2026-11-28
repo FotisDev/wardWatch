@@ -3,6 +3,10 @@ import type { AuditEntry } from "./audit";
 import type { ScoreSummary } from "./handover";
 import type { SeriesPoint } from "./trends";
 import {
+  admitPatient,
+  movePatient,
+  type AdmitPatient,
+  type MovePatient,
   manualVitals,
   registerDevice,
   updateAlertStatus,
@@ -66,6 +70,34 @@ export function createApi(supabase: SupabaseClient) {
       });
       if (error) throw error;
       return data as ScoreSummary[];
+    },
+
+    /** Admits a patient to a free bed, or readmits a discharged patient with the same MRN. */
+    async admitPatient(input: AdmitPatient) {
+      const v = admitPatient.parse(input);
+      const { data, error } = await supabase.rpc("admit_patient", {
+        p_bed_id: v.bed_id,
+        p_display_name: v.display_name,
+        p_mrn: v.mrn,
+        p_monitoring: v.monitoring,
+      });
+      if (error) throw error;
+      return data as { id: string };
+    },
+
+    /** Moves a patient to a free bed, on this ward or another. */
+    async movePatient(input: MovePatient) {
+      const v = movePatient.parse(input);
+      const { data, error } = await supabase.rpc("move_patient", { p_patient_id: v.patient_id, p_bed_id: v.bed_id });
+      if (error) throw error;
+      return data as { id: string; ward_id: string };
+    },
+
+    /** Discharges a patient: frees the bed and closes any open alert. */
+    async dischargePatient(patientId: string) {
+      const { data, error } = await supabase.rpc("discharge_patient", { p_patient_id: patientId });
+      if (error) throw error;
+      return data as { id: string; ward_id: string };
     },
 
     /** Records a nurse's observation. The database scores it, raises any alert and audits who entered it. */

@@ -58,6 +58,7 @@ function ago(iso: string, now: number) {
 
 export function PatientTrends({
   patientId,
+  active,
   monitoring,
   canChangeMonitoring,
   hours,
@@ -68,6 +69,8 @@ export function PatientTrends({
   serverNow,
 }: {
   patientId: string;
+  /** False once discharged: the record is read-only. */
+  active: boolean;
   monitoring: Monitoring;
   canChangeMonitoring: boolean;
   hours: number;
@@ -183,20 +186,28 @@ export function PatientTrends({
         )}
       </p>
 
-      <ObservationPanel
-        patientId={patientId}
-        monitoring={monitoring}
-        canChange={canChangeMonitoring}
-        hours={hours}
-        latest={latest}
-        now={now}
-      />
-
-      <RecordVitals patientId={patientId} defaultOpen={monitoring === "spot"} />
+      {active && (
+        <>
+          <ObservationPanel
+            patientId={patientId}
+            monitoring={monitoring}
+            canChange={canChangeMonitoring}
+            hours={hours}
+            latest={latest}
+            now={now}
+          />
+          <RecordVitals patientId={patientId} defaultOpen={monitoring === "spot"} />
+        </>
+      )}
 
       {series.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
-          No readings in the last {hours}h. Start the simulator to see trends.
+          No readings in the last {hours}h.{" "}
+          {!active
+            ? "Try a longer time range."
+            : monitoring === "spot"
+              ? "Record observations above to start the trend."
+              : "Start the simulator to see trends."}
         </p>
       ) : (
         <>

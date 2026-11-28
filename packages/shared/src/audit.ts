@@ -9,6 +9,10 @@ export type AuditEntry = {
   details: Record<string, unknown>;
 };
 
+/** A bed label from audit details. Older entries stored bed ids, which mean nothing to a reader. */
+const bed = (v: unknown) =>
+  typeof v === "string" && v && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v) ? v : null;
+
 const text = (v: unknown) => (v == null ? "none" : String(v).replace("_", " "));
 
 export function describeAudit(entry: AuditEntry, subject = "patient"): string {
@@ -32,11 +36,17 @@ function describe(entry: AuditEntry, subject: string): string {
     case "alert.resolved":
       return `Alert for ${subject} resolved`;
     case "patient.admitted":
-      return `${subject} admitted`;
+      return `${subject} admitted${bed(d.bed) ? ` to ${bed(d.bed)}` : ""}`;
+    case "patient.readmitted":
+      return `${subject} readmitted${bed(d.bed) ? ` to ${bed(d.bed)}` : ""}`;
     case "patient.discharged":
-      return `${subject} discharged`;
-    case "patient.moved":
-      return `${subject} moved`;
+      return `${subject} discharged${bed(d.bed) ? ` from ${bed(d.bed)}` : ""}`;
+    case "patient.moved": {
+      const route = bed(d.from_bed) && bed(d.to_bed) ? ` (${bed(d.from_bed)} → ${bed(d.to_bed)})` : "";
+      return d.transfer ? `${subject} transferred in from another ward${route}` : `${subject} moved${route}`;
+    }
+    case "patient.transferred_out":
+      return `${subject} transferred to another ward${bed(d.to_bed) ? ` (${bed(d.to_bed)})` : ""}`;
     case "vitals.recorded":
       return `Observations recorded for ${subject} (score ${d.score})`;
     case "patient.monitoring_changed":

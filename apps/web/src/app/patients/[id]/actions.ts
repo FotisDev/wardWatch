@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { createApi } from "@wardwatch/shared";
+import { errorMessage } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
 export async function setMonitoring(formData: FormData) {
@@ -25,4 +27,35 @@ export async function setMonitoring(formData: FormData) {
   revalidatePath(`/patients/${id}`);
   revalidatePath("/");
   redirect(`/patients/${id}${params.size ? `?${params}` : ""}`);
+}
+
+export async function movePatientAction(formData: FormData) {
+  const patient_id = String(formData.get("patient_id") ?? "");
+  const bed_id = String(formData.get("bed_id") ?? "");
+  let error: string | null = null;
+  try {
+    await createApi(await createClient()).movePatient({ patient_id, bed_id });
+  } catch (e) {
+    error = errorMessage(e);
+  }
+  revalidatePath("/");
+  redirect(`/patients/${patient_id}${error ? `?${new URLSearchParams({ error })}` : ""}`);
+}
+
+export async function dischargePatientAction(formData: FormData) {
+  const patient_id = String(formData.get("patient_id") ?? "");
+  if (formData.get("confirm") !== "on") {
+    redirect(`/patients/${patient_id}?${new URLSearchParams({ error: "Tick the box to confirm the discharge." })}`);
+  }
+  let wardCode: string | null = null;
+  try {
+    const supabase = await createClient();
+    const p = await createApi(supabase).dischargePatient(patient_id);
+    const { data } = await supabase.from("wards").select("code").eq("id", p.ward_id).maybeSingle();
+    wardCode = data?.code ?? null;
+  } catch (e) {
+    redirect(`/patients/${patient_id}?${new URLSearchParams({ error: errorMessage(e) })}`);
+  }
+  revalidatePath("/");
+  redirect(wardCode ? `/?ward=${wardCode}` : "/");
 }

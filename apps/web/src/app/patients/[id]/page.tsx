@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TREND_RANGES, trendRange, type Alert, type Monitoring } from "@wardwatch/shared";
+import { canManage, groupByWard, loadFreeBeds } from "@/lib/beds";
 import { loadSession } from "@/lib/session";
 import { AppHeader } from "../../app-header";
+import { dischargePatientAction, movePatientAction } from "./actions";
 import { PatientTrends } from "./patient-trends";
 
 export default async function PatientPage({
@@ -55,6 +57,8 @@ export default async function PatientPage({
   ]);
 
   const boardHref = ward ? `/?ward=${ward.code}` : "/";
+  const manager = canManage(me.role);
+  const freeBeds = manager && !patient.discharged_at ? await loadFreeBeds(supabase) : [];
 
   return (
     <main className="mx-auto max-w-7xl p-6">
@@ -96,12 +100,24 @@ export default async function PatientPage({
       {query.error && (
         <p className="mt-4 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{query.error}</p>
       )}
+      {patient.discharged_at && (
+        <p className="mt-4 rounded-md bg-neutral-500/10 px-3 py-2 text-sm">
+          Discharged{" "}
+          {new Date(patient.discharged_at).toLocaleString("en-GB", {
+            timeZone: "Europe/Copenhagen",
+            dateStyle: "short",
+            timeStyle: "short",
+          })}
+          . Showing their record read-only. Admit them again with MRN {patient.mrn} to reopen it.
+        </p>
+      )}
 
       <PatientTrends
         key={`${patient.id}-${range.hours}`}
         patientId={patient.id}
+        active={!patient.discharged_at}
         monitoring={patient.monitoring}
-        canChangeMonitoring={me.role === "charge_nurse" || me.role === "admin"}
+        canChangeMonitoring={manager && !patient.discharged_at}
         hours={range.hours}
         bucketSeconds={range.bucketSeconds}
         initialSeries={series}
@@ -109,6 +125,56 @@ export default async function PatientPage({
         initialAlerts={(alertRows ?? []) as Alert[]}
         serverNow={now.getTime()}
       />
+
+      {manager && !patient.discharged_at && (
+        <section className="mt-6 grid gap-4 md:grid-cols-2" aria-label="Manage patient">
+          <form action={movePatientAction} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+            <h3 className="text-sm font-semibold">Move or transfer</h3>
+            <p className="text-xs text-neutral-500">Another bed on this ward, or a bed on another ward.</p>
+            <input type="hidden" name="patient_id" value={patient.id} />
+            {freeBeds.length === 0 ? (
+              <p className="mt-2 text-sm text-neutral-500">No free beds.</p>
+            ) : (
+              <div className="mt-2 flex gap-2">
+                <select
+                  name="bed_id"
+                  required
+                  aria-label="New bed"
+                  className="flex-1 rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
+                >
+                  {groupByWard(freeBeds).map(([wardName, list]) => (
+                    <optgroup key={wardName} label={wardName}>
+                      {list.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.label}
+                          {b.ward.id !== patient.ward_id ? ` (${b.ward.name})` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <button className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700">
+                  Move
+                </button>
+              </div>
+            )}
+          </form>
+
+          <form action={dischargePatientAction} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+            <h3 className="text-sm font-semibold">Discharge</h3>
+            <p className="text-xs text-neutral-500">
+              Frees {patient.bed?.label ?? "the bed"} and closes any open alert. The record and history are kept.
+            </p>
+            <input type="hidden" name="patient_id" value={patient.id} />
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <input type="checkbox" name="confirm" required /> I confirm {patient.display_name} is leaving the ward
+            </label>
+            <button className="mt-2 rounded-md border border-red-500/60 px-3 py-1.5 text-sm text-red-700 dark:text-red-400">
+              Discharge
+            </button>
+          </form>
+        </section>
+      )}
     </main>
   );
 }

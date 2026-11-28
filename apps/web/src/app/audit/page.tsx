@@ -26,7 +26,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     actorIds.length
       ? supabase.from("profiles").select("id, full_name").in("id", actorIds)
       : Promise.resolve({ data: [] as { id: string; full_name: string | null }[] }),
-    supabase.from("patients").select("id, display_name, bed:beds(label)").eq("ward_id", ward.id),
+    // By id, not by ward: patients who were transferred away still need a name in this ward's log.
+    supabase
+      .from("patients")
+      .select("id, display_name, bed:beds(label)")
+      .in("id", [...new Set(entries.map(patientIdOf).filter((id): id is string => !!id))]),
   ]);
   const actorName = new Map((actors ?? []).map((a) => [a.id, a.full_name ?? "Unnamed user"]));
   const patientName = new Map(

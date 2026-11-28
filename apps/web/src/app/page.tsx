@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { canManage } from "@/lib/beds";
 import { loadSession } from "@/lib/session";
 import { AppHeader, NoWard } from "./app-header";
 import { WardBoard, type Patient, type Reading } from "./ward-board";
@@ -46,12 +47,25 @@ export default async function Home({
   );
   for (const { data } of rows) if (data) latest[data.patient_id] = data;
 
-  const alerts = await api.openAlerts(ward.id);
+  const [alerts, { data: bedRows }] = await Promise.all([
+    api.openAlerts(ward.id),
+    supabase.from("beds").select("id, label").eq("ward_id", ward.id),
+  ]);
+  const occupied = new Set(patients.map((p) => p.bed?.label));
+  const emptyBeds = (bedRows ?? []).filter((b) => !occupied.has(b.label));
 
   return (
     <main className="mx-auto max-w-7xl p-6">
       {header}
-      <WardBoard key={ward.id} ward={ward} patients={patients} initialReadings={latest} initialAlerts={alerts} />
+      <WardBoard
+        key={ward.id}
+        ward={ward}
+        patients={patients}
+        emptyBeds={emptyBeds}
+        canManage={canManage(me.role)}
+        initialReadings={latest}
+        initialAlerts={alerts}
+      />
     </main>
   );
 }
