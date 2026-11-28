@@ -1,3 +1,4 @@
+import { bedLabel, SEVERITY_LABEL, STATUS_LABEL, type Locale } from "./locale";
 import type { Alert, AlertSeverity } from "./schemas";
 
 export type HandoverPatient = { id: string; display_name: string; bed: string | null };
@@ -110,7 +111,13 @@ export function buildHandover(input: {
 
 const trendArrow = { rising: "↑", falling: "↓", stable: "→", unknown: "?" };
 
-export function handoverToText(h: Handover, wardName: string, timeZone = "Europe/Copenhagen"): string {
+export function handoverToText(
+  h: Handover,
+  wardName: string,
+  timeZone = "Europe/Copenhagen",
+  locale: Locale = "en",
+): string {
+  if (locale === "da") return handoverToTextDa(h, wardName, timeZone);
   const t = h.totals;
   const fmt = (iso: string) =>
     new Date(iso).toLocaleString("en-GB", { timeZone, dateStyle: "short", timeStyle: "short" });
@@ -129,6 +136,34 @@ export function handoverToText(h: Handover, wardName: string, timeZone = "Europe
     ];
     if (p.activeAlert) parts.push(`ACTIVE ${p.activeAlert.severity} (${p.activeAlert.status})`);
     if (p.alertCount) parts.push(`${p.alertCount} alert${p.alertCount > 1 ? "s" : ""} this shift`);
+    lines.push(`- ${parts.join(" · ")}`);
+  }
+  return lines.join("\n");
+}
+
+function handoverToTextDa(h: Handover, wardName: string, timeZone: string): string {
+  const t = h.totals;
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString("da-DK", { timeZone, dateStyle: "short", timeStyle: "short" });
+  const lines = [
+    `Overlevering: ${wardName}`,
+    `${fmt(h.since)} – ${fmt(h.until)}`,
+    `Alarmer: ${t.alerts} (${t.critical} kritiske), ${t.stillActive} stadig aktive, ${t.unacknowledged} ikke kvitteret` +
+      (t.escalated ? `, ${t.escalated} eskaleret pga. langsom kvittering` : "") +
+      (t.medianAckMinutes != null ? `, median tid til kvittering ${Math.round(t.medianAckMinutes)} min` : ""),
+    "",
+  ];
+  for (const p of h.patients) {
+    const parts = [
+      `${bedLabel(p.patient.bed, "da")} ${p.patient.display_name}`,
+      `score ${p.latestScore ?? "–"} ${trendArrow[p.trend]}`,
+    ];
+    if (p.activeAlert) {
+      parts.push(
+        `AKTIV ${SEVERITY_LABEL.da[p.activeAlert.severity]} (${STATUS_LABEL.da[p.activeAlert.status]})`,
+      );
+    }
+    if (p.alertCount) parts.push(`${p.alertCount} ${p.alertCount > 1 ? "alarmer" : "alarm"} i vagten`);
     lines.push(`- ${parts.join(" · ")}`);
   }
   return lines.join("\n");

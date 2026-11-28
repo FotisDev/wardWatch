@@ -1,11 +1,18 @@
 // Server code only: imported from the handover server action, never from a client component.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { HANDOVER_SYSTEM_PROMPT, handoverDraftSchema, type HandoverDraft } from "@wardwatch/shared";
+import { handoverDraftSchema, handoverSystemPrompt, type HandoverDraft, type Locale } from "@wardwatch/shared";
 
 export const HANDOVER_MODEL = "claude-opus-5-5";
 
-export class AiUnavailableError extends Error {}
+export type AiErrorCode = "noKey" | "busy" | "apiError" | "refused" | "incomplete";
+
+/** A failure the user should see; the code picks a translated message. */
+export class AiUnavailableError extends Error {
+  constructor(readonly code: AiErrorCode) {
+    super(code);
+  }
+}
 
 let client: Anthropic | null = null;
 function anthropic() {
@@ -19,7 +26,7 @@ function anthropic() {
  * Uses structured output so the page can render it, and the server-side fallback so a declined
  * request is retried on a fallback model in the same call.
  */
-export async function draftHandover(input: unknown): Promise<{ draft: HandoverDraft; model: string }> {
+export async function draftHandover(input: unknown, locale: Locale = "en"): Promise<{ draft: HandoverDraft; model: string }> {
   let response;
   try {
     response = await anthropic().beta.messages.parse({
@@ -28,30 +35,30 @@ export async function draftHandover(input: unknown): Promise<{ draft: HandoverDr
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "medium", format: betaZodOutputFormat(handoverDraftSchema) },
-      system: HANDOVER_SYSTEM_PROMPT,
+      system: handoverSystemPrompt(locale),
       messages: [{ role: "user", content: JSON.stringify(input) }],
     });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
-      throw new AiUnavailableError("The Anthropic API key is missing or invalid. Set ANTHROPIC_API_KEY on the server.");
+      throw new AiUnavailableError("noKey");
     }
     if (e instanceof Anthropic.RateLimitError) {
-      throw new AiUnavailableError("The AI service is busy. Try again in a minute.");
+      throw new AiUnavailableError("busy");
     }
     if (e instanceof Anthropic.APIError) {
-      throw new AiUnavailableError(`The AI service returned an error (${e.status ?? "network"}). Try again.`);
+      throw new AiUnavailableError("apiError");
     }
     if (e instanceof Error && /credential|api key|apiKey|authToken/i.test(e.message)) {
-      throw new AiUnavailableError("AI drafting is not set up. Set ANTHROPIC_API_KEY on the server.");
+      throw new AiUnavailableError("noKey");
     }
     throw e;
   }
 
   if (response.stop_reason === "refusal") {
-    throw new AiUnavailableError("The AI declined to draft this handover. Write it from the summary below.");
+    throw new AiUnavailableError("refused");
   }
   if (response.stop_reason === "max_tokens" || !response.parsed_output) {
-    throw new AiUnavailableError("The AI draft came back incomplete. Try again.");
+    throw new AiUnavailableError("incomplete");
   }
   return { draft: response.parsed_output, model: response.model };
 }

@@ -1,15 +1,19 @@
 import Link from "next/link";
+import { ROLE_LABEL, type AppRole } from "@wardwatch/shared";
+import { wardName } from "@/i18n/dictionary";
+import { getI18n } from "@/i18n/server";
 import type { Ward } from "@/lib/session";
+import { LocaleSwitch } from "./locale-switch";
 import { signOut } from "./login/actions";
 import { PushToggle } from "./push-toggle";
 
 const pages = [
-  { href: "/", label: "Board" },
-  { href: "/handover", label: "Handover" },
-  { href: "/audit", label: "Audit log" },
-];
+  { href: "/", key: "board" },
+  { href: "/handover", key: "handover" },
+  { href: "/audit", key: "audit" },
+] as const;
 
-export function AppHeader({
+export async function AppHeader({
   me,
   wards,
   ward,
@@ -20,6 +24,7 @@ export function AppHeader({
   ward: Ward | null;
   path: string;
 }) {
+  const { locale, t } = await getI18n();
   const withWard = (href: string, code = ward?.code) => (code ? `${href}?ward=${code}` : href);
   const pill = (active: boolean) =>
     `rounded-md px-3 py-1.5 text-sm ${
@@ -32,13 +37,14 @@ export function AppHeader({
         <div>
           <h1 className="text-2xl font-bold">WardWatch</h1>
           <p className="text-sm text-neutral-500">
-            {me.full_name ?? "Signed in"} · {me.role.replace("_", " ")}
+            {me.full_name ?? t.header.signedIn} · {ROLE_LABEL[locale][me.role as AppRole] ?? me.role}
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <LocaleSwitch locale={locale} label={t.header.language} />
           <PushToggle />
           <form action={signOut}>
-            <button className="rounded-md px-3 py-1.5 text-sm text-neutral-500 hover:text-foreground">Sign out</button>
+            <button className="rounded-md px-3 py-1.5 text-sm text-neutral-500 hover:text-foreground">{t.header.signOut}</button>
           </form>
         </div>
       </div>
@@ -52,7 +58,7 @@ export function AppHeader({
                 p.href === path ? "font-semibold" : "text-neutral-500 hover:text-foreground"
               }`}
             >
-              {p.label}
+              {t.header.nav[p.key]}
             </Link>
           ))}
         </nav>
@@ -60,7 +66,7 @@ export function AppHeader({
           <div className="flex gap-2">
             {wards.map((w) => (
               <Link key={w.id} href={withWard(path, w.code)} className={pill(w.id === ward?.id)}>
-                {w.name}
+                {wardName(t, w)}
               </Link>
             ))}
           </div>
@@ -70,14 +76,12 @@ export function AppHeader({
   );
 }
 
-export function NoWard({ userId }: { userId: string }) {
+export async function NoWard({ userId }: { userId: string }) {
+  const { t } = await getI18n();
   return (
     <>
-      <h2 className="mt-8 text-lg font-semibold">No ward assigned yet</h2>
-      <p className="mt-2 text-sm text-neutral-500">
-        An admin needs to give you a ward or the admin role. To make yourself admin, run this in the Supabase SQL
-        editor:
-      </p>
+      <h2 className="mt-8 text-lg font-semibold">{t.noWard.title}</h2>
+      <p className="mt-2 text-sm text-neutral-500">{t.noWard.body}</p>
       <pre className="mt-3 overflow-x-auto rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">
         {`update public.profiles set role = 'admin' where id = '${userId}';`}
       </pre>

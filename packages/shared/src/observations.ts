@@ -1,3 +1,4 @@
+import type { Locale } from "./locale";
 import type { Consciousness } from "./schemas";
 
 export type Monitoring = "continuous" | "spot";
@@ -99,17 +100,19 @@ export function observationPlan(last: VitalsSnapshot | null, now: Date): Observa
   return { intervalMinutes, frequency, dueAt, status, minutesLeft };
 }
 
-/** "2h 05m", "45m" */
-export function formatMinutes(total: number) {
+/** "2h 05m", "45m" (Danish: "2t 05m") */
+export function formatMinutes(total: number, locale: Locale = "en") {
   const m = Math.abs(Math.round(total));
   const h = Math.floor(m / 60);
-  return h ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+  const hourUnit = locale === "da" ? "t" : "h";
+  return h ? `${h}${hourUnit} ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
 }
 
-export function describePlan(plan: ObservationPlan) {
-  if (plan.status === "none") return "No observations recorded";
+export function describePlan(plan: ObservationPlan, locale: Locale = "en") {
+  const da = locale === "da";
+  if (plan.status === "none") return da ? "Ingen målinger registreret" : "No observations recorded";
   if (plan.minutesLeft == null) return "";
-  return plan.status === "overdue"
-    ? `Obs overdue by ${formatMinutes(plan.minutesLeft)}`
-    : `Next obs in ${formatMinutes(plan.minutesLeft)}`;
+  const time = formatMinutes(plan.minutesLeft, locale);
+  if (plan.status === "overdue") return da ? `Måling forsinket ${time}` : `Obs overdue by ${time}`;
+  return da ? `Næste måling om ${time}` : `Next obs in ${time}`;
 }

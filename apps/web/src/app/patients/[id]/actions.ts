@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createApi } from "@wardwatch/shared";
+import { getI18n } from "@/i18n/server";
 import { errorMessage } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -21,7 +22,7 @@ export async function setMonitoring(formData: FormData) {
   const params = new URLSearchParams();
   if (/^\d+$/.test(hours)) params.set("hours", hours);
   if (error || !data?.length) {
-    params.set("error", error?.message ?? "Only charge nurses and admins can change monitoring.");
+    params.set("error", error?.message ?? (await getI18n()).t.errors.onlyManagers);
   }
 
   revalidatePath(`/patients/${id}`);
@@ -45,7 +46,8 @@ export async function movePatientAction(formData: FormData) {
 export async function dischargePatientAction(formData: FormData) {
   const patient_id = String(formData.get("patient_id") ?? "");
   if (formData.get("confirm") !== "on") {
-    redirect(`/patients/${patient_id}?${new URLSearchParams({ error: "Tick the box to confirm the discharge." })}`);
+    const { t } = await getI18n();
+    redirect(`/patients/${patient_id}?${new URLSearchParams({ error: t.errors.confirmDischarge })}`);
   }
   let wardCode: string | null = null;
   try {

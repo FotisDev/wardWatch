@@ -6,3 +6,4 @@ export * from "./trends";
 export * from "./observations";
 export * from "./escalation";
 export * from "./handover-ai";
+export * from "./locale";

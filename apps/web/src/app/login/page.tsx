@@ -1,3 +1,5 @@
+import { getI18n } from "@/i18n/server";
+import { LocaleSwitch } from "../locale-switch";
 import { signIn, signUp } from "./actions";
 
 const input =
@@ -10,11 +12,15 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; message?: string }>;
 }) {
   const { error, message } = await searchParams;
+  const { locale, t } = await getI18n();
 
   return (
     <main className="mx-auto mt-24 max-w-sm p-6">
-      <h1 className="text-2xl font-bold">WardWatch</h1>
-      <p className="mt-1 text-sm text-neutral-500">Sign in to see your ward.</p>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">WardWatch</h1>
+        <LocaleSwitch locale={locale} label={t.header.language} />
+      </div>
+      <p className="mt-1 text-sm text-neutral-500">{t.login.subtitle}</p>
 
       {error && (
         <p className="mt-4 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{error}</p>
@@ -26,23 +32,23 @@ export default async function LoginPage({
       )}
 
       <form className="mt-6 space-y-3">
-        <input name="full_name" placeholder="Full name (sign-up only)" className={input} />
-        <input name="email" type="email" required placeholder="Email" autoComplete="email" className={input} />
+        <input name="full_name" placeholder={t.login.fullName} className={input} />
+        <input name="email" type="email" required placeholder={t.login.email} autoComplete="email" className={input} />
         <input
           name="password"
           type="password"
           required
           minLength={6}
-          placeholder="Password"
+          placeholder={t.login.password}
           autoComplete="current-password"
           className={input}
         />
         <div className="flex gap-2 pt-1">
           <button formAction={signIn} className={`${button} bg-neutral-900 text-white dark:bg-white dark:text-black`}>
-            Sign in
+            {t.login.signIn}
           </button>
           <button formAction={signUp} className={`${button} border border-neutral-300 dark:border-neutral-700`}>
-            Create account
+            {t.login.createAccount}
           </button>
         </div>
       </form>

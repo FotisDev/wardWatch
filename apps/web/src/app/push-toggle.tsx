@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createApi } from "@wardwatch/shared";
+import { useI18n } from "@/i18n/client";
 import { createClient } from "@/lib/supabase/client";
 
 type State = "unsupported" | "denied" | "off" | "on" | "busy";
@@ -14,6 +15,7 @@ function urlBase64ToUint8Array(base64: string) {
 }
 
 export function PushToggle() {
+  const { t } = useI18n();
   const api = useMemo(() => createApi(createClient()), []);
   const [state, setState] = useState<State>("busy");
   const [error, setError] = useState<string | null>(null);
@@ -72,11 +74,11 @@ export function PushToggle() {
     <button
       onClick={state === "on" ? disable : enable}
       disabled={state === "busy" || state === "denied"}
-      title={error ?? (state === "denied" ? "Notifications are blocked in your browser settings" : undefined)}
+      title={error ?? (state === "denied" ? t.push.blockedHint : undefined)}
       className="flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-50 dark:border-neutral-700"
     >
       <span className={`h-2 w-2 rounded-full ${state === "on" ? "bg-emerald-500" : "bg-neutral-400"}`} />
-      {state === "on" ? "Alerts on" : state === "denied" ? "Alerts blocked" : "Enable alerts"}
+      {state === "on" ? t.push.on : state === "denied" ? t.push.blocked : t.push.enable}
       {error && <span className="text-red-600">!</span>}
     </button>
   );

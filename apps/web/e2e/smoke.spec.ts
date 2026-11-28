@@ -17,6 +17,15 @@ test.describe("signed out", () => {
     await expect(page.getByRole("button", { name: "Create account" })).toBeEnabled();
   });
 
+  test("login switches to Danish and remembers it", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByRole("button", { name: "da" }).click();
+    await expect(page.getByRole("button", { name: "Log ind" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "da");
+    await page.reload();
+    await expect(page.getByPlaceholder("Adgangskode")).toBeVisible();
+  });
+
   test("login shows errors passed back from the server", async ({ page }) => {
     await page.goto("/login?error=Invalid%20login%20credentials");
     await expect(page.getByText("Invalid login credentials")).toBeVisible();

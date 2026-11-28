@@ -12,7 +12,12 @@ import {
   type AlertSeverity,
   type Monitoring,
   type ObservationStatus,
+  bedLabel,
+  ESCALATION_TARGET_LABEL,
+  SEVERITY_LABEL,
 } from "@wardwatch/shared";
+import { useI18n } from "@/i18n/client";
+import { wardName } from "@/i18n/dictionary";
 import { createClient } from "@/lib/supabase/client";
 
 export type Patient = {
@@ -50,10 +55,7 @@ const severityStyle: Record<AlertSeverity, { card: string; badge: string }> = {
 };
 const STALE_MS = 30_000;
 
-function ago(iso: string, now: number) {
-  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
-  return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
-}
+const secondsSince = (iso: string, now: number) => Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
 
 export function WardBoard({
   ward,
@@ -72,6 +74,8 @@ export function WardBoard({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
+  const { locale, t, fmt } = useI18n();
+  const ago = (iso: string, now: number) => t.board.ago(secondsSince(iso, now));
   const [readings, setReadings] = useState(initialReadings);
   const [alerts, setAlerts] = useState<Alert[]>(initialAlerts);
   const [live, setLive] = useState(false);
@@ -153,23 +157,23 @@ export function WardBoard({
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
-            {ward.name}
+            {wardName(t, ward)}
             {overdueCount > 0 && (
               <span
                 suppressHydrationWarning
                 className="rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:text-red-300"
               >
-                ⚠ {overdueCount} obs overdue
+                ⚠ {t.board.obsOverdue(overdueCount)}
               </span>
             )}
           </h2>
           <span className="flex items-center gap-2 text-xs text-neutral-500">
             <span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-neutral-400"}`} />
-            {live ? "Live" : "Connecting..."}
+            {live ? t.board.live : t.board.connecting}
           </span>
         </div>
 
-        {slots.length === 0 && <p className="text-sm text-neutral-500">This ward has no beds.</p>}
+        {slots.length === 0 && <p className="text-sm text-neutral-500">{t.board.noBeds}</p>}
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {slots.map(({ key, label, patient: p }) => {
@@ -180,15 +184,15 @@ export function WardBoard({
                   className="flex min-h-36 flex-col justify-between rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700"
                 >
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-neutral-500">{label}</p>
-                    <p className="text-sm text-neutral-500">Empty</p>
+                    <p className="text-xs uppercase tracking-wide text-neutral-500">{bedLabel(label, locale)}</p>
+                    <p className="text-sm text-neutral-500">{t.board.empty}</p>
                   </div>
                   {canManage && (
                     <Link
                       href={`/patients/new?ward=${ward.code}&bed=${key}`}
                       className="self-start rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
                     >
-                      + Admit patient
+                      {t.board.admit}
                     </Link>
                   )}
                 </div>
@@ -203,7 +207,7 @@ export function WardBoard({
               <Link
                 key={p.id}
                 href={`/patients/${p.id}`}
-                aria-label={`${p.bed?.label ?? "No bed"}, ${p.display_name}: open trends`}
+                aria-label={`${bedLabel(p.bed?.label, locale)}, ${p.display_name}: ${t.board.openTrends}`}
                 className={`block rounded-lg border p-4 transition-colors hover:bg-neutral-500/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
                   alert
                     ? severityStyle[alert.severity].card
@@ -214,26 +218,26 @@ export function WardBoard({
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-neutral-500">{p.bed?.label ?? "No bed"}</p>
+                    <p className="text-xs uppercase tracking-wide text-neutral-500">{bedLabel(p.bed?.label, locale)}</p>
                     <p className="font-medium">{p.display_name}</p>
                     <p className="text-xs text-neutral-500">
-                      {p.mrn} · {p.monitoring === "spot" ? "spot checks" : "monitor"}
+                      {p.mrn} · {p.monitoring === "spot" ? t.board.spot : t.board.monitor}
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="text-3xl font-bold tabular-nums">{r?.score ?? "–"}</p>
-                    <p className="text-[10px] uppercase text-neutral-500">EWS</p>
+                    <p className="text-[10px] uppercase text-neutral-500">{t.board.ews}</p>
                   </div>
                 </div>
 
                 {r ? (
                   <dl className="mt-3 grid grid-cols-5 gap-1 text-center text-sm tabular-nums">
                     {[
-                      ["HR", r.heart_rate],
-                      ["RR", r.resp_rate],
-                      ["SpO₂", `${r.spo2}%`],
-                      ["SBP", r.systolic_bp],
-                      ["Temp", Number(r.temperature).toFixed(1)],
+                      [t.vitals.heart_rate.short, r.heart_rate],
+                      [t.vitals.resp_rate.short, r.resp_rate],
+                      [t.vitals.spo2.short, `${r.spo2}%`],
+                      [t.vitals.systolic_bp.short, r.systolic_bp],
+                      [t.vitals.temperature.short, fmt.number(Number(r.temperature), 1)],
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt className="text-[10px] uppercase text-neutral-500">{label}</dt>
@@ -242,24 +246,24 @@ export function WardBoard({
                     ))}
                   </dl>
                 ) : (
-                  <p className="mt-3 text-sm text-neutral-500">No readings yet</p>
+                  <p className="mt-3 text-sm text-neutral-500">{t.board.noReadings}</p>
                 )}
 
                 <div className="mt-3 flex items-center justify-between text-xs">
                   {plan ? (
                     <span suppressHydrationWarning className={planText[plan.status]}>
-                      {planIcon[plan.status]} {describePlan(plan)}
+                      {planIcon[plan.status]} {describePlan(plan, locale)}
                     </span>
                   ) : (
                     <span suppressHydrationWarning className={stale ? "text-amber-600 dark:text-amber-400" : "text-neutral-500"}>
                       {r ? ago(r.recorded_at, now) : "—"}
-                      {r && stale && " · stale"}
+                      {r && stale && ` · ${t.board.stale}`}
                     </span>
                   )}
                   {alert && (
                     <span className={`rounded px-1.5 py-0.5 font-medium ${severityStyle[alert.severity].badge}`}>
-                      {alert.severity}
-                      {alert.status === "acknowledged" && " · ack"}
+                      {SEVERITY_LABEL[locale][alert.severity]}
+                      {alert.status === "acknowledged" && ` · ${t.board.ack}`}
                     </span>
                   )}
                 </div>
@@ -271,10 +275,10 @@ export function WardBoard({
 
       <aside>
         <h2 className="mb-3 text-lg font-semibold">
-          Active alerts <span className="text-neutral-500">({alerts.length})</span>
+          {t.board.activeAlerts} <span className="text-neutral-500">({alerts.length})</span>
         </h2>
         {error && <p className="mb-3 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600">{error}</p>}
-        {sortedAlerts.length === 0 && <p className="text-sm text-neutral-500">No active alerts.</p>}
+        {sortedAlerts.length === 0 && <p className="text-sm text-neutral-500">{t.board.noAlerts}</p>}
         <ul className="space-y-2">
           {sortedAlerts.map((a) => {
             const p = patientById.get(a.patient_id);
@@ -282,14 +286,16 @@ export function WardBoard({
               <li key={a.id} className={`rounded-lg border p-3 ${severityStyle[a.severity].card}`}>
                 <div className="flex items-center justify-between">
                   <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${severityStyle[a.severity].badge}`}>
-                    {a.severity}
+                    {SEVERITY_LABEL[locale][a.severity]}
                   </span>
                   <span className="text-xs text-neutral-500">{ago(a.created_at, now)}</span>
                 </div>
                 <p className="mt-2 text-sm font-medium">
-                  {p?.bed?.label ?? "?"} · {p?.display_name ?? "Unknown patient"}
+                  {p ? bedLabel(p.bed?.label, locale) : "?"} · {p?.display_name ?? t.board.unknownPatient}
                 </p>
-                <p className="text-sm text-neutral-500">{a.message}</p>
+                <p className="text-sm text-neutral-500">
+                  {t.board.alertMessage(a.score, SEVERITY_LABEL[locale][a.severity], a.message.startsWith("Escalated"))}
+                </p>
                 <EscalationLine alert={a} now={now} />
                 <div className="mt-3 flex gap-2">
                   {a.status === "open" ? (
@@ -298,11 +304,11 @@ export function WardBoard({
                       onClick={() => setStatus(a.id, "acknowledged")}
                       className="flex-1 rounded-md bg-neutral-900 px-2 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
                     >
-                      Acknowledge
+                      {t.board.acknowledge}
                     </button>
                   ) : (
                     <span className="flex-1 py-1.5 text-xs text-neutral-500">
-                      Acknowledged {a.acknowledged_at && ago(a.acknowledged_at, now)}
+                      {t.board.acknowledged} {a.acknowledged_at && ago(a.acknowledged_at, now)}
                     </span>
                   )}
                   <button
@@ -310,7 +316,7 @@ export function WardBoard({
                     onClick={() => setStatus(a.id, "resolved")}
                     className="flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs font-medium disabled:opacity-50 dark:border-neutral-700"
                   >
-                    Resolve
+                    {t.board.resolve}
                   </button>
                 </div>
               </li>
@@ -324,7 +330,9 @@ export function WardBoard({
 
 /** Shows who an unacknowledged alert has been escalated to, and the countdown to the next step. */
 export function EscalationLine({ alert, now }: { alert: Alert; now: number }) {
+  const { locale, t } = useI18n();
   const e = escalationState(alert, new Date(now));
+  const target = (level: number) => ESCALATION_TARGET_LABEL[locale][level >= 2 ? 2 : 1];
   if (!e.escalatedTo && e.minutesLeft == null) return null;
   return (
     <div suppressHydrationWarning className="mt-1 space-y-0.5 text-xs">
@@ -332,15 +340,15 @@ export function EscalationLine({ alert, now }: { alert: Alert; now: number }) {
         <p className={alert.status === "open" ? "font-medium text-red-700 dark:text-red-300" : "text-neutral-500"}>
           ⚠{" "}
           {alert.status === "open"
-            ? `Not acknowledged in time · escalated to ${e.escalatedTo}`
-            : `Was escalated to ${e.escalatedTo} before acknowledgement`}
+            ? t.board.escalatedTo(target(e.level))
+            : t.board.wasEscalatedTo(target(e.level))}
         </p>
       )}
       {e.minutesLeft != null && (
         <p className={e.minutesLeft <= 1 ? "font-medium text-amber-700 dark:text-amber-300" : "text-neutral-500"}>
           {e.minutesLeft > 0
-            ? `◷ Acknowledge within ${e.minutesLeft}m or it goes to the ${e.nextTarget}`
-            : `◷ Escalating to the ${e.nextTarget}…`}
+            ? `◷ ${t.board.ackWithin(e.minutesLeft, target(e.level + 1))}`
+            : `◷ ${t.board.escalatingTo(target(e.level + 1))}`}
         </p>
       )}
     </div>

@@ -2,6 +2,7 @@
 import { z } from "zod/v4";
 import type { Handover } from "./handover";
 import { escalationState } from "./escalation";
+import { bedLabel, type Locale } from "./locale";
 import { observationPlan, type Monitoring, type VitalsSnapshot } from "./observations";
 import type { Alert } from "./schemas";
 
@@ -35,6 +36,13 @@ Rules:
 - Call out alerts that were escalated because nobody acknowledged them in time, alerts still open, overdue observations, supplemental oxygen and any level of consciousness other than alert.
 - Keep each SBAR field to one or two short sentences, in plain UK clinical English. Give vital signs with units.
 - ward_tasks lists concrete follow-ups for the next shift, most urgent first. Leave it empty if there are none.`;
+
+/** The system prompt in the reader's language. Bed labels stay exactly as given, so names can be matched back. */
+export function handoverSystemPrompt(locale: Locale = "en") {
+  if (locale === "en") return HANDOVER_SYSTEM_PROMPT;
+  return `${HANDOVER_SYSTEM_PROMPT}
+- Write every text field in Danish, as a Danish nurse would in a handover (for example "NEWS2 7, stigende", "iltbehandling 2 l/min" only if the data says so). Keep the bed values exactly as in the input, e.g. "Bed 3", and keep the priority values in English.`;
+}
 
 export type HandoverInputPatient = {
   id: string;
@@ -114,14 +122,23 @@ export function buildHandoverInput(input: {
 }
 
 /** Plain-text version of a draft, with names put back, for copying into other systems. */
-export function draftToText(draft: HandoverDraft, nameOf: (bed: string) => string | null, title: string): string {
+export function draftToText(
+  draft: HandoverDraft,
+  nameOf: (bed: string) => string | null,
+  title: string,
+  locale: Locale = "en",
+): string {
+  const da = locale === "da";
+  const priority = { high: da ? "høj" : "high", medium: da ? "middel" : "medium", low: da ? "lav" : "low" };
   const lines = [title, "", draft.overview, ""];
   for (const p of draft.patients) {
     const name = nameOf(p.bed);
-    lines.push(`${p.bed}${name ? ` · ${name}` : ""} [${p.priority}]`);
+    lines.push(`${bedLabel(p.bed, locale)}${name ? ` · ${name}` : ""} [${priority[p.priority]}]`);
     lines.push(`S: ${p.situation}`, `B: ${p.background}`, `A: ${p.assessment}`, `R: ${p.recommendation}`, "");
   }
-  if (draft.ward_tasks.length) lines.push("Ward tasks:", ...draft.ward_tasks.map((t) => `- ${t}`), "");
-  lines.push("AI draft from WardWatch data. Checked by: ________");
+  if (draft.ward_tasks.length) {
+    lines.push(da ? "Opgaver på afsnittet:" : "Ward tasks:", ...draft.ward_tasks.map((t) => `- ${t}`), "");
+  }
+  lines.push(da ? "AI-udkast fra WardWatch-data. Kontrolleret af: ________" : "AI draft from WardWatch data. Checked by: ________");
   return lines.join("\n");
 }

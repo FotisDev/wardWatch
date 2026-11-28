@@ -2,24 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { createApi, ewsBreakdown, ewsRisk, type Consciousness, type EwsParts } from "@wardwatch/shared";
+import { useI18n } from "@/i18n/client";
 import { createClient } from "@/lib/supabase/client";
 
 const fields = [
-  { key: "heart_rate", label: "Heart rate", unit: "bpm", step: 1, min: 20, max: 250 },
-  { key: "resp_rate", label: "Resp. rate", unit: "/min", step: 1, min: 2, max: 70 },
-  { key: "spo2", label: "SpO₂", unit: "%", step: 1, min: 50, max: 100 },
-  { key: "systolic_bp", label: "Systolic BP", unit: "mmHg", step: 1, min: 40, max: 280 },
-  { key: "temperature", label: "Temperature", unit: "°C", step: 0.1, min: 30, max: 43 },
+  { key: "heart_rate", step: 1, min: 20, max: 250 },
+  { key: "resp_rate", step: 1, min: 2, max: 70 },
+  { key: "spo2", step: 1, min: 50, max: 100 },
+  { key: "systolic_bp", step: 1, min: 40, max: 280 },
+  { key: "temperature", step: 0.1, min: 30, max: 43 },
 ] as const;
 type FieldKey = (typeof fields)[number]["key"];
 
-const consciousnessOptions: { value: Consciousness; label: string }[] = [
-  { value: "alert", label: "A · Alert" },
-  { value: "confusion", label: "C · New confusion" },
-  { value: "voice", label: "V · Responds to voice" },
-  { value: "pain", label: "P · Responds to pain" },
-  { value: "unresponsive", label: "U · Unresponsive" },
-];
+const consciousnessOptions: Consciousness[] = ["alert", "confusion", "voice", "pain", "unresponsive"];
 
 const riskStyle = {
   low: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300",
@@ -27,18 +22,13 @@ const riskStyle = {
   medium: "bg-orange-500/15 text-orange-800 dark:text-orange-300",
   high: "bg-red-500/20 text-red-800 dark:text-red-300",
 };
-const riskLabel = {
-  low: "Low risk",
-  "low-medium": "Low–medium risk: a single parameter scored 3",
-  medium: "Medium risk: urgent review",
-  high: "High risk: emergency response",
-};
 
 const input =
   "w-full rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm tabular-nums outline-none focus:border-neutral-500 dark:border-neutral-700";
 
 export function RecordVitals({ patientId, defaultOpen }: { patientId: string; defaultOpen: boolean }) {
   const supabase = useMemo(() => createClient(), []);
+  const { t, fmt } = useI18n();
   const [values, setValues] = useState<Record<FieldKey, string>>({
     heart_rate: "",
     resp_rate: "",
@@ -69,14 +59,14 @@ export function RecordVitals({ patientId, defaultOpen }: { patientId: string; de
         on_oxygen: onOxygen,
         consciousness,
       });
-      setSaved(`Saved at ${new Date(row.recorded_at).toLocaleTimeString("en-GB", { timeZone: "Europe/Copenhagen", hour: "2-digit", minute: "2-digit" })} · EWS ${row.score}`);
+      setSaved(t.record.saved(fmt.time(row.recorded_at), row.score));
       setValues({ heart_rate: "", resp_rate: "", spo2: "", systolic_bp: "", temperature: "" });
       setOnOxygen(false);
       setConsciousness("alert");
     } catch (err) {
       setError(
         err && typeof err === "object" && "issues" in err
-          ? "Check the values: one or more are outside the plausible range."
+          ? t.record.outOfRange
           : err instanceof Error
             ? err.message
             : String(err),
@@ -88,12 +78,12 @@ export function RecordVitals({ patientId, defaultOpen }: { patientId: string; de
 
   return (
     <details open={defaultOpen} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-      <summary className="cursor-pointer text-sm font-medium">Record observations</summary>
+      <summary className="cursor-pointer text-sm font-medium">{t.record.title}</summary>
       <form onSubmit={submit} className="mt-3 space-y-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {fields.map((f) => (
             <label key={f.key} className="text-xs text-neutral-500">
-              {f.label} <span className="text-neutral-400">({f.unit})</span>
+              {t.vitals[f.key].label} <span className="text-neutral-400">({t.vitals[f.key].unit})</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -107,7 +97,7 @@ export function RecordVitals({ patientId, defaultOpen }: { patientId: string; de
               />
               {/* Always reserve the line, so the form doesn't jump when points appear. */}
               <span className="mt-0.5 block min-h-4 text-[11px]">
-                {preview && preview.parts[f.key as keyof EwsParts] > 0 && `+${preview.parts[f.key as keyof EwsParts]} pts`}
+                {preview && preview.parts[f.key as keyof EwsParts] > 0 && t.record.pts(preview.parts[f.key as keyof EwsParts])}
               </span>
             </label>
           ))}
@@ -115,22 +105,22 @@ export function RecordVitals({ patientId, defaultOpen }: { patientId: string; de
 
         <div className="flex flex-wrap items-end gap-4">
           <label className="text-xs text-neutral-500">
-            Consciousness (ACVPU)
+            {t.record.consciousness}
             <select
               value={consciousness}
               onChange={(e) => setConsciousness(e.target.value as Consciousness)}
               className={`mt-1 block ${input} ${consciousness !== "alert" ? "border-red-500" : ""}`}
             >
-              {consciousnessOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
+              {consciousnessOptions.map((c) => (
+                <option key={c} value={c}>
+                  {t.consciousness[c]}
                 </option>
               ))}
             </select>
           </label>
           <label className="flex items-center gap-2 pb-1.5 text-sm">
             <input type="checkbox" checked={onOxygen} onChange={(e) => setOnOxygen(e.target.checked)} />
-            On supplemental oxygen
+            {t.record.oxygen}
           </label>
         </div>
 
@@ -138,17 +128,17 @@ export function RecordVitals({ patientId, defaultOpen }: { patientId: string; de
           <p aria-live="polite" className="text-sm">
             {preview && risk ? (
               <span className={`rounded px-2 py-1 font-medium ${riskStyle[risk]}`}>
-                NEWS2 {preview.total} · {riskLabel[risk]}
+                NEWS2 {preview.total} · {t.record.risk[risk]}
               </span>
             ) : (
-              <span className="text-neutral-500">Fill in all five vitals to see the score.</span>
+              <span className="text-neutral-500">{t.record.fillAll}</span>
             )}
           </p>
           <button
             disabled={busy || !complete}
             className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-black"
           >
-            {busy ? "Saving..." : "Save observations"}
+            {busy ? t.record.saving : t.record.save}
           </button>
         </div>
         {error && <p className="rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{error}</p>}

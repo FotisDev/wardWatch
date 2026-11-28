@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { TREND_RANGES, trendRange, type Alert, type Monitoring } from "@wardwatch/shared";
+import { bedLabel, TREND_RANGES, trendRange, type Alert, type Monitoring } from "@wardwatch/shared";
+import { wardName } from "@/i18n/dictionary";
+import { getI18n } from "@/i18n/server";
 import { canManage, groupByWard, loadFreeBeds } from "@/lib/beds";
 import { loadSession } from "@/lib/session";
 import { AppHeader } from "../../app-header";
@@ -18,6 +20,7 @@ export default async function PatientPage({
   const query = await searchParams;
   const range = trendRange(query.hours);
   const { supabase, api, me, wards } = await loadSession();
+  const { locale, t, fmt } = await getI18n();
 
   const { data: patient } = await supabase
     .from("patients")
@@ -67,19 +70,18 @@ export default async function PatientPage({
       <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <Link href={boardHref} className="text-sm text-neutral-500 hover:text-foreground">
-            ← Board
+            {t.patient.back}
           </Link>
           <p className="mt-2 text-xs uppercase tracking-wide text-neutral-500">
-            {[ward?.name, patient.bed?.label ?? "No bed"].filter(Boolean).join(" · ")}
+            {[ward && wardName(t, ward), bedLabel(patient.bed?.label, locale)].filter(Boolean).join(" · ")}
           </p>
           <h2 className="text-2xl font-bold">{patient.display_name}</h2>
           <p className="text-sm text-neutral-500">
-            {patient.mrn} · admitted{" "}
-            {new Date(patient.admitted_at).toLocaleDateString("en-GB", { timeZone: "Europe/Copenhagen" })}
-            {patient.discharged_at && " · discharged"}
+            {patient.mrn} · {t.patient.admitted} {fmt.date(patient.admitted_at)}
+            {patient.discharged_at && ` · ${t.patient.discharged}`}
           </p>
         </div>
-        <nav className="flex gap-2" aria-label="Time range">
+        <nav className="flex gap-2" aria-label={t.patient.timeRange}>
           {TREND_RANGES.map((r) => (
             <Link
               key={r.hours}
@@ -91,7 +93,7 @@ export default async function PatientPage({
                   : "border border-neutral-300 dark:border-neutral-700"
               }`}
             >
-              Last {r.hours}h
+              {t.patient.lastHours(r.hours)}
             </Link>
           ))}
         </nav>
@@ -102,13 +104,7 @@ export default async function PatientPage({
       )}
       {patient.discharged_at && (
         <p className="mt-4 rounded-md bg-neutral-500/10 px-3 py-2 text-sm">
-          Discharged{" "}
-          {new Date(patient.discharged_at).toLocaleString("en-GB", {
-            timeZone: "Europe/Copenhagen",
-            dateStyle: "short",
-            timeStyle: "short",
-          })}
-          . Showing their record read-only. Admit them again with MRN {patient.mrn} to reopen it.
+          {t.patient.dischargedBanner(fmt.dateTime(patient.discharged_at), patient.mrn)}
         </p>
       )}
 
@@ -127,50 +123,50 @@ export default async function PatientPage({
       />
 
       {manager && !patient.discharged_at && (
-        <section className="mt-6 grid gap-4 md:grid-cols-2" aria-label="Manage patient">
+        <section className="mt-6 grid gap-4 md:grid-cols-2" aria-label={t.manage.section}>
           <form action={movePatientAction} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-            <h3 className="text-sm font-semibold">Move or transfer</h3>
-            <p className="text-xs text-neutral-500">Another bed on this ward, or a bed on another ward.</p>
+            <h3 className="text-sm font-semibold">{t.manage.moveTitle}</h3>
+            <p className="text-xs text-neutral-500">{t.manage.moveHint}</p>
             <input type="hidden" name="patient_id" value={patient.id} />
             {freeBeds.length === 0 ? (
-              <p className="mt-2 text-sm text-neutral-500">No free beds.</p>
+              <p className="mt-2 text-sm text-neutral-500">{t.manage.noFreeBeds}</p>
             ) : (
               <div className="mt-2 flex gap-2">
                 <select
                   name="bed_id"
                   required
-                  aria-label="New bed"
+                  aria-label={t.manage.newBed}
                   className="flex-1 rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
                 >
-                  {groupByWard(freeBeds).map(([wardName, list]) => (
-                    <optgroup key={wardName} label={wardName}>
+                  {groupByWard(freeBeds).map(([name, list]) => (
+                    <optgroup key={name} label={wardName(t, list[0]!.ward)}>
                       {list.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.label}
-                          {b.ward.id !== patient.ward_id ? ` (${b.ward.name})` : ""}
+                          {bedLabel(b.label, locale)}
+                          {b.ward.id !== patient.ward_id ? ` (${wardName(t, b.ward)})` : ""}
                         </option>
                       ))}
                     </optgroup>
                   ))}
                 </select>
                 <button className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700">
-                  Move
+                  {t.manage.move}
                 </button>
               </div>
             )}
           </form>
 
           <form action={dischargePatientAction} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-            <h3 className="text-sm font-semibold">Discharge</h3>
+            <h3 className="text-sm font-semibold">{t.manage.dischargeTitle}</h3>
             <p className="text-xs text-neutral-500">
-              Frees {patient.bed?.label ?? "the bed"} and closes any open alert. The record and history are kept.
+              {t.manage.dischargeHint(patient.bed ? bedLabel(patient.bed.label, locale) : t.manage.theBed)}
             </p>
             <input type="hidden" name="patient_id" value={patient.id} />
             <label className="mt-2 flex items-center gap-2 text-sm">
-              <input type="checkbox" name="confirm" required /> I confirm {patient.display_name} is leaving the ward
+              <input type="checkbox" name="confirm" required /> {t.manage.confirm(patient.display_name)}
             </label>
             <button className="mt-2 rounded-md border border-red-500/60 px-3 py-1.5 text-sm text-red-700 dark:text-red-400">
-              Discharge
+              {t.manage.discharge}
             </button>
           </form>
         </section>
