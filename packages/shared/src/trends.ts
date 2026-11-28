@@ -19,6 +19,9 @@ export type RawReading = {
   systolic_bp: number;
   temperature: number;
   score: number | null;
+  on_oxygen?: boolean;
+  consciousness?: "alert" | "confusion" | "voice" | "pain" | "unresponsive";
+  source?: string;
 };
 
 /** Time windows offered on the patient page. Each one is split into about 120 buckets. */

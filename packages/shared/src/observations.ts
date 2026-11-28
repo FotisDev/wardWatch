@@ -1,3 +1,5 @@
+import type { Consciousness } from "./schemas";
+
 export type Monitoring = "continuous" | "spot";
 
 export type VitalsSnapshot = {
@@ -7,12 +9,25 @@ export type VitalsSnapshot = {
   spo2: number;
   systolic_bp: number;
   temperature: number;
+  on_oxygen?: boolean;
+  consciousness?: Consciousness;
   score: number | null;
+};
+
+export type EwsParts = {
+  resp_rate: number;
+  spo2: number;
+  on_oxygen: number;
+  systolic_bp: number;
+  heart_rate: number;
+  consciousness: number;
+  temperature: number;
 };
 
 /**
  * NEWS2 sub-scores, mirroring public.early_warning_score in Postgres.
- * The database stores only the total; the schedule also needs to know if any single vital scored 3.
+ * The database stores only the total; the schedule also needs to know if any single parameter scored 3,
+ * and the entry form shows which ones contribute.
  */
 export function ewsBreakdown(v: Omit<VitalsSnapshot, "recorded_at" | "score">) {
   const rr = v.resp_rate;
@@ -20,14 +35,25 @@ export function ewsBreakdown(v: Omit<VitalsSnapshot, "recorded_at" | "score">) {
   const sbp = v.systolic_bp;
   const hr = v.heart_rate;
   const temp = Number(v.temperature);
-  const parts = [
-    rr <= 8 ? 3 : rr <= 11 ? 1 : rr <= 20 ? 0 : rr <= 24 ? 2 : 3,
-    spo2 <= 91 ? 3 : spo2 <= 93 ? 2 : spo2 <= 95 ? 1 : 0,
-    sbp <= 90 ? 3 : sbp <= 100 ? 2 : sbp <= 110 ? 1 : sbp <= 219 ? 0 : 3,
-    hr <= 40 ? 3 : hr <= 50 ? 1 : hr <= 90 ? 0 : hr <= 110 ? 1 : hr <= 130 ? 2 : 3,
-    temp <= 35 ? 3 : temp <= 36 ? 1 : temp <= 38 ? 0 : temp <= 39 ? 1 : 2,
-  ];
-  return { total: parts.reduce((a, b) => a + b, 0), maxSingle: Math.max(...parts) };
+  const parts: EwsParts = {
+    resp_rate: rr <= 8 ? 3 : rr <= 11 ? 1 : rr <= 20 ? 0 : rr <= 24 ? 2 : 3,
+    spo2: spo2 <= 91 ? 3 : spo2 <= 93 ? 2 : spo2 <= 95 ? 1 : 0,
+    on_oxygen: v.on_oxygen ? 2 : 0,
+    systolic_bp: sbp <= 90 ? 3 : sbp <= 100 ? 2 : sbp <= 110 ? 1 : sbp <= 219 ? 0 : 3,
+    heart_rate: hr <= 40 ? 3 : hr <= 50 ? 1 : hr <= 90 ? 0 : hr <= 110 ? 1 : hr <= 130 ? 2 : 3,
+    consciousness: (v.consciousness ?? "alert") === "alert" ? 0 : 3,
+    temperature: temp <= 35 ? 3 : temp <= 36 ? 1 : temp <= 38 ? 0 : temp <= 39 ? 1 : 2,
+  };
+  const values = Object.values(parts);
+  return { total: values.reduce((a, b) => a + b, 0), maxSingle: Math.max(...values), parts };
+}
+
+/** The NEWS2 clinical risk band for a total and its highest single parameter. */
+export function ewsRisk(total: number, maxSingle: number): "low" | "low-medium" | "medium" | "high" {
+  if (total >= 7) return "high";
+  if (total >= 5) return "medium";
+  if (maxSingle === 3) return "low-medium";
+  return "low";
 }
 
 export type ObservationStatus = "ok" | "due-soon" | "overdue" | "none";

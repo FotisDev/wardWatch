@@ -13,7 +13,7 @@ const DETERIORATION_CHANCE = Number(process.env.SIM_DETERIORATION_CHANCE ?? 0.03
 
 const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-type Vitals = Omit<VitalsInput, "patient_id" | "recorded_at" | "source">;
+type Vitals = Omit<VitalsInput, "patient_id" | "recorded_at" | "source" | "on_oxygen" | "consciousness">;
 
 const healthy: Vitals = { heart_rate: 75, resp_rate: 15, spo2: 98, systolic_bp: 125, temperature: 36.8 };
 const sick: Vitals = { heart_rate: 135, resp_rate: 27, spo2: 88, systolic_bp: 88, temperature: 39.4 };

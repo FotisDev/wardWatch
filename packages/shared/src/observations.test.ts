@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { describePlan, ewsBreakdown, formatMinutes, observationPlan, type VitalsSnapshot } from "./observations";
+import {
+  describePlan,
+  ewsBreakdown,
+  ewsRisk,
+  formatMinutes,
+  observationPlan,
+  type VitalsSnapshot,
+} from "./observations";
 
 const normal = { heart_rate: 75, resp_rate: 15, spo2: 98, systolic_bp: 125, temperature: 36.8 };
 const at = (iso: string, over: Partial<VitalsSnapshot> = {}): VitalsSnapshot => ({
@@ -12,14 +19,33 @@ const now = new Date("2026-11-28T12:00:00Z");
 
 describe("ewsBreakdown", () => {
   it("scores normal vitals as 0", () => {
-    expect(ewsBreakdown(normal)).toEqual({ total: 0, maxSingle: 0 });
+    expect(ewsBreakdown(normal)).toMatchObject({ total: 0, maxSingle: 0 });
   });
   it("matches the Postgres scoring for a sick patient", () => {
     // rr 27 → 3, spo2 88 → 3, sbp 88 → 3, hr 135 → 3, temp 39.4 → 2
-    expect(ewsBreakdown({ heart_rate: 135, resp_rate: 27, spo2: 88, systolic_bp: 88, temperature: 39.4 })).toEqual({
+    expect(ewsBreakdown({ heart_rate: 135, resp_rate: 27, spo2: 88, systolic_bp: 88, temperature: 39.4 })).toMatchObject({
       total: 14,
       maxSingle: 3,
     });
+  });
+  it("scores supplemental oxygen as 2", () => {
+    const b = ewsBreakdown({ ...normal, on_oxygen: true });
+    expect(b.total).toBe(2);
+    expect(b.parts.on_oxygen).toBe(2);
+  });
+  it("scores any consciousness other than alert as 3, making it a single-parameter red flag", () => {
+    for (const c of ["confusion", "voice", "pain", "unresponsive"] as const) {
+      expect(ewsBreakdown({ ...normal, consciousness: c })).toMatchObject({ total: 3, maxSingle: 3 });
+    }
+  });
+});
+
+describe("ewsRisk", () => {
+  it("follows the NEWS2 risk bands", () => {
+    expect(ewsRisk(0, 0)).toBe("low");
+    expect(ewsRisk(3, 3)).toBe("low-medium");
+    expect(ewsRisk(5, 2)).toBe("medium");
+    expect(ewsRisk(7, 3)).toBe("high");
   });
 });
 

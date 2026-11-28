@@ -17,6 +17,7 @@ import {
 } from "@wardwatch/shared";
 import { createClient } from "@/lib/supabase/client";
 import { setMonitoring } from "./actions";
+import { RecordVitals } from "./record-vitals";
 
 const planText: Record<ObservationStatus, string> = {
   ok: "text-neutral-500",
@@ -161,7 +162,19 @@ export function PatientTrends({
       <p className="-mt-3 flex items-center gap-2 text-xs text-neutral-500">
         <span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-neutral-400"}`} />
         {live ? "Live" : "Connecting..."}
-        <span suppressHydrationWarning>{latest ? ` · last reading ${ago(latest.recorded_at, now)}` : " · no readings yet"}</span>
+        <span suppressHydrationWarning>
+          {latest
+            ? ` · last reading ${ago(latest.recorded_at, now)}${latest.source === "manual" ? " (manual)" : ""}`
+            : " · no readings yet"}
+        </span>
+        {latest?.on_oxygen && (
+          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-medium text-sky-700 dark:text-sky-300">On O₂</span>
+        )}
+        {latest?.consciousness && latest.consciousness !== "alert" && (
+          <span className="rounded bg-red-500/15 px-1.5 py-0.5 font-medium text-red-700 dark:text-red-300">
+            ACVPU: {latest.consciousness}
+          </span>
+        )}
         {activeAlert && (
           <span className={`ml-2 rounded px-1.5 py-0.5 font-medium ${severityBadge[activeAlert.severity]}`}>
             {activeAlert.severity} alert {activeAlert.status === "acknowledged" ? "· ack" : "· open"}
@@ -177,6 +190,8 @@ export function PatientTrends({
         latest={latest}
         now={now}
       />
+
+      <RecordVitals patientId={patientId} defaultOpen={monitoring === "spot"} />
 
       {series.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">

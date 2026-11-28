@@ -2,7 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AuditEntry } from "./audit";
 import type { ScoreSummary } from "./handover";
 import type { SeriesPoint } from "./trends";
-import { registerDevice, updateAlertStatus, type Alert, type RegisterDevice, type UpdateAlertStatus } from "./schemas";
+import {
+  manualVitals,
+  registerDevice,
+  updateAlertStatus,
+  type Alert,
+  type ManualVitals,
+  type RegisterDevice,
+  type UpdateAlertStatus,
+} from "./schemas";
 
 export function createApi(supabase: SupabaseClient) {
   return {
@@ -58,6 +66,23 @@ export function createApi(supabase: SupabaseClient) {
       });
       if (error) throw error;
       return data as ScoreSummary[];
+    },
+
+    /** Records a nurse's observation. The database scores it, raises any alert and audits who entered it. */
+    async recordVitals(input: ManualVitals) {
+      const v = manualVitals.parse(input);
+      const { data, error } = await supabase.rpc("record_vitals", {
+        p_patient_id: v.patient_id,
+        p_heart_rate: v.heart_rate,
+        p_resp_rate: v.resp_rate,
+        p_spo2: v.spo2,
+        p_systolic_bp: v.systolic_bp,
+        p_temperature: Math.round(v.temperature * 10) / 10,
+        p_on_oxygen: v.on_oxygen,
+        p_consciousness: v.consciousness,
+      });
+      if (error) throw error;
+      return data as { id: number; score: number; recorded_at: string };
     },
 
     async vitalsSeries(patientId: string, since: Date, bucketSeconds: number) {

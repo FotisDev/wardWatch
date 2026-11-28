@@ -48,7 +48,7 @@ export default async function PatientPage({
       .order("created_at", { ascending: false }),
     supabase
       .from("vitals")
-      .select("recorded_at, heart_rate, resp_rate, spo2, systolic_bp, temperature, score")
+      .select("recorded_at, heart_rate, resp_rate, spo2, systolic_bp, temperature, score, on_oxygen, consciousness, source")
       .eq("patient_id", patient.id)
       .order("recorded_at", { ascending: false })
       .limit(1),

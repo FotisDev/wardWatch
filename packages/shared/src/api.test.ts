@@ -57,3 +57,39 @@ describe("vitalsInput", () => {
     expect(vitalsInput.safeParse({ ...valid, [field]: value }).success).toBe(false);
   });
 });
+
+describe("recordVitals", () => {
+  const valid = {
+    patient_id: crypto.randomUUID(),
+    heart_rate: 88,
+    resp_rate: 18,
+    spo2: 96,
+    systolic_bp: 120,
+    temperature: 37.24,
+    on_oxygen: false,
+    consciousness: "alert" as const,
+  };
+
+  it("sends the observation to the RPC with temperature rounded to one decimal", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id: 1, score: 0 }, error: null });
+    await createApi({ rpc } as unknown as SupabaseClient).recordVitals(valid);
+    expect(rpc).toHaveBeenCalledWith("record_vitals", {
+      p_patient_id: valid.patient_id,
+      p_heart_rate: 88,
+      p_resp_rate: 18,
+      p_spo2: 96,
+      p_systolic_bp: 120,
+      p_temperature: 37.2,
+      p_on_oxygen: false,
+      p_consciousness: "alert",
+    });
+  });
+
+  it("rejects implausible values before touching the database", async () => {
+    const rpc = vi.fn();
+    const api = createApi({ rpc } as unknown as SupabaseClient);
+    await expect(api.recordVitals({ ...valid, spo2: 140 })).rejects.toThrow();
+    await expect(api.recordVitals({ ...valid, heart_rate: 72.5 })).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
