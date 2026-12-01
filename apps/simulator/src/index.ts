@@ -9,7 +9,8 @@ if (!url || !key) {
 }
 
 const TICK_MS = Number(process.env.SIM_TICK_MS ?? 5000);
-const DETERIORATION_CHANCE = Number(process.env.SIM_DETERIORATION_CHANCE ?? 0.03);
+// Per patient, per tick. 0.002 at 5 s ticks is roughly one episode every 40 minutes.
+const DETERIORATION_CHANCE = Number(process.env.SIM_DETERIORATION_CHANCE ?? 0.002);
 
 const supabase = createClient(url, key, { auth: { persistSession: false } });
 
@@ -20,23 +21,32 @@ const sick: Vitals = { heart_rate: 135, resp_rate: 27, spo2: 88, systolic_bp: 88
 
 interface PatientState {
   current: Vitals;
+  /** Ticks left in the current episode. */
   deteriorating: number;
+  /** How far towards `sick` this episode heads: 0 is healthy, 1 is critical. */
+  severity: number;
 }
 
 const jitter = (n: number) => (Math.random() - 0.5) * 2 * n;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function step(state: PatientState): Vitals {
-  const target = state.deteriorating > 0 ? sick : healthy;
-  const pull = state.deteriorating > 0 ? 0.25 : 0.15;
+  const worsening = state.deteriorating > 0;
+  // Slow drift: about 2 minutes to get halfway to the target at 5 s ticks.
+  const pull = worsening ? 0.03 : 0.05;
   const next = {} as Vitals;
   for (const k of Object.keys(healthy) as (keyof Vitals)[]) {
     const noise = { heart_rate: 3, resp_rate: 1, spo2: 0.7, systolic_bp: 4, temperature: 0.1 }[k];
-    next[k] = state.current[k] + (target[k] - state.current[k]) * pull + jitter(noise);
+    const target = worsening ? healthy[k] + (sick[k] - healthy[k]) * state.severity : healthy[k];
+    next[k] = state.current[k] + (target - state.current[k]) * pull + jitter(noise);
   }
   state.current = next;
-  if (state.deteriorating > 0) state.deteriorating--;
-  else if (Math.random() < DETERIORATION_CHANCE) state.deteriorating = 8 + Math.floor(Math.random() * 8);
+  if (worsening) state.deteriorating--;
+  else if (Math.random() < DETERIORATION_CHANCE) {
+    // Episodes last 5 to 10 minutes. Most stay mild; only some become critical.
+    state.deteriorating = 60 + Math.floor(Math.random() * 60);
+    state.severity = 0.25 + Math.random() ** 2 * 0.75;
+  }
 
   return {
     heart_rate: Math.round(clamp(next.heart_rate, 30, 220)),
@@ -69,7 +79,7 @@ async function main() {
 
   const states = new Map<string, PatientState>();
   const stateFor = (id: string) => {
-    if (!states.has(id)) states.set(id, { current: { ...healthy }, deteriorating: 0 });
+    if (!states.has(id)) states.set(id, { current: { ...healthy }, deteriorating: 0, severity: 0 });
     return states.get(id)!;
   };
   console.log(`Simulating ${patients.length} monitored patients every ${TICK_MS} ms. Ctrl+C to stop.`);
