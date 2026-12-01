@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { vitalsInput, type VitalsInput } from "@wardwatch/shared";
+import { vitalsInput } from "@wardwatch/shared";
+import { DEFAULT_DETERIORATION_CHANCE, newPatientState, step, type PatientState } from "./model";
 
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY;
@@ -9,53 +10,9 @@ if (!url || !key) {
 }
 
 const TICK_MS = Number(process.env.SIM_TICK_MS ?? 5000);
-// Per patient, per tick. 0.002 at 5 s ticks is roughly one episode every 40 minutes.
-const DETERIORATION_CHANCE = Number(process.env.SIM_DETERIORATION_CHANCE ?? 0.002);
+const DETERIORATION_CHANCE = Number(process.env.SIM_DETERIORATION_CHANCE ?? DEFAULT_DETERIORATION_CHANCE);
 
 const supabase = createClient(url, key, { auth: { persistSession: false } });
-
-type Vitals = Omit<VitalsInput, "patient_id" | "recorded_at" | "source" | "on_oxygen" | "consciousness">;
-
-const healthy: Vitals = { heart_rate: 75, resp_rate: 15, spo2: 98, systolic_bp: 125, temperature: 36.8 };
-const sick: Vitals = { heart_rate: 135, resp_rate: 27, spo2: 88, systolic_bp: 88, temperature: 39.4 };
-
-interface PatientState {
-  current: Vitals;
-  /** Ticks left in the current episode. */
-  deteriorating: number;
-  /** How far towards `sick` this episode heads: 0 is healthy, 1 is critical. */
-  severity: number;
-}
-
-const jitter = (n: number) => (Math.random() - 0.5) * 2 * n;
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-function step(state: PatientState): Vitals {
-  const worsening = state.deteriorating > 0;
-  // Slow drift: about 2 minutes to get halfway to the target at 5 s ticks.
-  const pull = worsening ? 0.03 : 0.05;
-  const next = {} as Vitals;
-  for (const k of Object.keys(healthy) as (keyof Vitals)[]) {
-    const noise = { heart_rate: 3, resp_rate: 1, spo2: 0.7, systolic_bp: 4, temperature: 0.1 }[k];
-    const target = worsening ? healthy[k] + (sick[k] - healthy[k]) * state.severity : healthy[k];
-    next[k] = state.current[k] + (target - state.current[k]) * pull + jitter(noise);
-  }
-  state.current = next;
-  if (worsening) state.deteriorating--;
-  else if (Math.random() < DETERIORATION_CHANCE) {
-    // Episodes last 5 to 10 minutes. Most stay mild; only some become critical.
-    state.deteriorating = 60 + Math.floor(Math.random() * 60);
-    state.severity = 0.25 + Math.random() ** 2 * 0.75;
-  }
-
-  return {
-    heart_rate: Math.round(clamp(next.heart_rate, 30, 220)),
-    resp_rate: Math.round(clamp(next.resp_rate, 5, 50)),
-    spo2: Math.round(clamp(next.spo2, 70, 100)),
-    systolic_bp: Math.round(clamp(next.systolic_bp, 60, 240)),
-    temperature: Math.round(clamp(next.temperature, 34, 42) * 10) / 10,
-  };
-}
 
 type Patient = { id: string; display_name: string };
 
@@ -79,7 +36,7 @@ async function main() {
 
   const states = new Map<string, PatientState>();
   const stateFor = (id: string) => {
-    if (!states.has(id)) states.set(id, { current: { ...healthy }, deteriorating: 0, severity: 0 });
+    if (!states.has(id)) states.set(id, newPatientState());
     return states.get(id)!;
   };
   console.log(`Simulating ${patients.length} monitored patients every ${TICK_MS} ms. Ctrl+C to stop.`);
@@ -101,7 +58,7 @@ async function main() {
     if (!patients.length) return;
     const rows = patients.map((p) => {
       const state = stateFor(p.id);
-      return vitalsInput.parse({ patient_id: p.id, source: "simulator", ...step(state) });
+      return vitalsInput.parse({ patient_id: p.id, source: "simulator", ...step(state, { chance: DETERIORATION_CHANCE }) });
     });
     const { error } = await supabase.from("vitals").insert(rows);
     if (error) return console.error("insert failed:", error.message);
